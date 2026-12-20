@@ -1,0 +1,30 @@
+# --- Common, OS, and IDE ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+.env
+.env.local
+
+# --- Java and Gradle ---
+.gradle/
+build/
+bin/
+out/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.iml
+
+# --- Minecraft development runtime ---
+run/
+work/
+
+/src/test/
+/PROJECT_CONTEXT.md
+/TASK_MAP.md
+/.project-id.json
+/PROJECT_MANIFEST.json
+/CHECKSUMS.json
+/PROJECT_INDEX.json

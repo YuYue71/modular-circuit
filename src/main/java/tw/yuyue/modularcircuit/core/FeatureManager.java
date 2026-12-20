@@ -1,0 +1,245 @@
+package tw.yuyue.modularcircuit.core;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import tw.yuyue.modularcircuit.api.*;
+
+/** All mutations and callbacks run on the client thread. */
+public final class FeatureManager implements FeatureRegistrar {
+    public static final String DEFAULT_MENU = "Y,C";
+    public static final String DEFAULT_MASTER = "Y,X";
+    private Runnable screenOpened = () -> {};
+    public void setScreenListener(Runnable listener) { screenOpened = Objects.requireNonNull(listener); }
+    private final ConfigStore store;
+    private final Map<String, Feature> registry = new LinkedHashMap<>();
+    private final Map<String, String> keys = new HashMap<>();
+    private final Set<String> enabled = new HashSet<>();
+    private final Set<String> held = new HashSet<>();
+    private final Map<String, ContinuousFeature> running = new LinkedHashMap<>();
+    private String menuKey = DEFAULT_MENU;
+    private String masterKey = DEFAULT_MASTER;
+    private boolean master = true;
+    private boolean inWorld;
+    private JsonObject data;
+    private int saveDelay;
+    private BiConsumer<String, Exception> error = (id, e) -> e.printStackTrace();
+
+    public FeatureManager(Path file) { store = new ConfigStore(file); }
+    public void setErrorHandler(BiConsumer<String, Exception> handler) { error = Objects.requireNonNull(handler); }
+    public List<Feature> features() { return List.copyOf(registry.values()); }
+    public boolean master() { return master; }
+    public String menuKey() { return menuKey; }
+    public String masterKey() { return masterKey; }
+    public String key(Feature f) { return keys.get(f.id()); }
+    public boolean enabled(Feature f) { return enabled.contains(f.id()); }
+    public boolean active(Feature f) { return running.containsKey(f.id()); }
+
+    @Override
+    public void register(Feature f) {
+        if (data != null) throw new IllegalStateException("Register features before load");
+        if (!f.id().matches("[a-z0-9_]+") || !f.category().matches("[a-z0-9_]+")
+                || registry.containsKey(f.id())) throw new IllegalArgumentException(f.id());
+        Set<String> names = new HashSet<>();
+        for (Setting<?> s : f.settings()) {
+            if (!names.add(s.id())) throw new IllegalArgumentException(f.id() + "." + s.id());
+        }
+        registry.put(f.id(), f);
+        keys.put(f.id(), f.defaultKey());
+        if (f instanceof ToggleFeature t && t.defaultEnabled()) enabled.add(f.id());
+    }
+
+    public void setMenuKey(String key) { menuKey = key; changed(); }
+    public void setMasterKey(String key) { masterKey = key; changed(); }
+    public void setKey(Feature f, String key) {
+        release(f);
+        keys.put(f.id(), key);
+        changed();
+    }
+
+    public void setMaster(boolean state) {
+        master = state;
+        held.clear();
+        registry.values().forEach(this::sync);
+        changed();
+    }
+
+    public void setEnabled(Feature f, boolean state) {
+        if (!(f instanceof ToggleFeature)) return;
+        if (state) enabled.add(f.id());
+        else enabled.remove(f.id());
+        sync(f);
+        changed();
+    }
+
+    public boolean modified(Feature f) {
+        return !key(f).equals(f.defaultKey())
+                || (f instanceof ToggleFeature t && enabled(f) != t.defaultEnabled())
+                || f.settings().stream().anyMatch(Setting::modified);
+    }
+
+    public void reset(Feature f) {
+        f.settings().forEach(Setting::reset);
+        setKey(f, f.defaultKey());
+        if (f instanceof ToggleFeature t) setEnabled(f, t.defaultEnabled());
+    }
+
+    private boolean allowed(Feature f) {
+        return master && (!f.requiresWorld() || inWorld);
+    }
+
+    public void trigger(Feature f) {
+        if (!allowed(f)) return;
+        if (f instanceof ActionFeature a) {
+            try {
+                a.execute();
+                if (a instanceof ScreenProvider) screenOpened.run();
+            }
+            catch (RuntimeException e) { error.accept(f.id(), e); }
+        } else if (f instanceof HoldFeature) {
+            held.add(f.id());
+            sync(f);
+        } else setEnabled(f, !enabled(f));
+    }
+
+    public void release(Feature f) {
+        if (held.remove(f.id())) sync(f);
+    }
+
+    public void releaseAll() {
+        if (!held.isEmpty()) registry.values().forEach(this::release);
+    }
+
+    private void stop(Feature f) {
+        ContinuousFeature removed = running.remove(f.id());
+        if (removed != null) {
+            try { removed.onDisable(); }
+            catch (RuntimeException e) { error.accept(f.id(), e); }
+        }
+    }
+
+    private void fail(Feature f, RuntimeException e) {
+        held.remove(f.id());
+        enabled.remove(f.id());
+        stop(f);
+        changed();
+        error.accept(f.id(), e);
+    }
+
+    private void sync(Feature f) {
+        if (!(f instanceof ContinuousFeature c)) return;
+        if (!allowed(f) || !(enabled(f) || held.contains(f.id()))) stop(f);
+        else if (running.putIfAbsent(f.id(), c) == null) {
+            try { c.onEnable(); }
+            catch (RuntimeException e) { fail(c, e); }
+        }
+    }
+
+    public void tick(boolean worldPresent) {
+        if (inWorld != worldPresent) {
+            if (!worldPresent) leaveWorld();
+            else {
+                inWorld = true;
+                registry.values().forEach(this::sync);
+            }
+        }
+        dispatch(ContinuousFeature.class, ContinuousFeature::tick);
+        if (saveDelay > 0 && --saveDelay == 0) save();
+    }
+
+    public <T> void dispatch(Class<T> type, Consumer<T> callback) {
+        if (running.isEmpty()) return;
+        for (ContinuousFeature c : List.copyOf(running.values())) {
+            if (!active(c) || !type.isInstance(c)) continue;
+            try { callback.accept(type.cast(c)); }
+            catch (RuntimeException e) { fail(c, e); }
+        }
+    }
+
+    public void leaveWorld() {
+        inWorld = false;
+        held.clear();
+        registry.values().forEach(this::sync);
+    }
+
+    public void shutdown() {
+        held.clear();
+        registry.values().forEach(this::stop);
+        save();
+    }
+
+    public void changed() { saveDelay = 10; }
+
+    private static JsonObject child(JsonObject parent, String key) {
+        if (!(parent.get(key) instanceof JsonObject)) parent.add(key, new JsonObject());
+        return parent.getAsJsonObject(key);
+    }
+
+    private static String text(JsonObject obj, String key, String fallback) {
+        return obj.get(key) instanceof JsonPrimitive p && p.isString() ? p.getAsString() : fallback;
+    }
+
+    private static boolean bool(JsonObject obj, String key, boolean fallback) {
+        return obj.get(key) instanceof JsonPrimitive p && p.isBoolean() ? p.getAsBoolean() : fallback;
+    }
+
+    public void load() {
+        if (data != null) throw new IllegalStateException("Already loaded");
+        data = store.load(e -> error.accept("config", e));
+        JsonObject general = child(data, "general");
+        master = bool(general, "master", true);
+        menuKey = text(general, "openMenu", DEFAULT_MENU);
+        masterKey = text(general, "masterKey", DEFAULT_MASTER);
+        JsonObject entries = child(data, "features");
+        for (Feature f : registry.values()) {
+            JsonObject entry = child(entries, f.id());
+            keys.put(f.id(), text(entry, "hotkey", f.defaultKey()));
+            if (f instanceof ToggleFeature t) {
+                if (bool(entry, "enabled", t.defaultEnabled())) enabled.add(f.id());
+                else enabled.remove(f.id());
+            }
+            JsonObject params = child(entry, "settings");
+            for (Setting<?> s : f.settings()) {
+                JsonElement value = params.get(s.id());
+                if (value != null && (!value.isJsonPrimitive() || !s.parse(value.getAsString()))) {
+                    s.reset();
+                    error.accept(f.id(), new IllegalArgumentException(s.id()));
+                }
+            }
+        }
+        registry.values().forEach(this::sync);
+        changed();
+    }
+
+    public void save() {
+        if (data == null) return;
+        saveDelay = 0;
+        JsonObject next = data.deepCopy();
+        next.addProperty("schemaVersion", 1);
+        JsonObject general = child(next, "general");
+        general.addProperty("master", master);
+        general.addProperty("openMenu", menuKey);
+        general.addProperty("masterKey", masterKey);
+        JsonObject entries = child(next, "features");
+        for (Feature f : registry.values()) {
+            JsonObject entry = child(entries, f.id());
+            entry.addProperty("hotkey", key(f));
+            if (f instanceof ToggleFeature) entry.addProperty("enabled", enabled(f));
+            JsonObject params = child(entry, "settings");
+            for (Setting<?> s : f.settings()) {
+                if (s.get() instanceof Number n) params.addProperty(s.id(), n);
+                else if (s.get() instanceof Boolean b) params.addProperty(s.id(), b);
+                else params.addProperty(s.id(), s.text());
+            }
+        }
+        if (data.equals(next) && store.exists()) return;
+        try {
+            store.save(next);
+            data = next;
+        } catch (Exception e) { error.accept("config", e); }
+    }
+}
