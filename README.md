@@ -43,6 +43,8 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
 4. **安裝到客戶端**. 關閉遊戲, 將模組 JAR 和所需的前置模組放進該實例的 `mods` 目錄. Prism Launcher 使用者也可以在實例的模組頁面加入檔案. 請勿將原始碼壓縮檔或 `-sources.jar` 當作模組安裝.
 5. **進入世界驗證**. 輸入 `/modularcircuit`. 若能看到管理清單, 就可以選取工具開始使用.
 
+Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依說明選用一個 JAR.
+
 **更新時**先備份 `config/modular_circuit/`, 再停用或移出舊 JAR. 每個實例只保留一份啟用的 Modular Circuit. 跨遊戲版本更新時, 建議先複製實例測試, 並重新核對所有相依需求. 版本變更可查閱 [CHANGELOG](CHANGELOG.md).
 
 ### 使用方式
@@ -83,9 +85,9 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
 
 #### 追蹤訊號與更新順序
 
-- **視覺 > 訊號傳遞路徑**. 指向起點, 在齒輪切換正向或反向. 顏色區分起點 (黃), 分支 (綠) 與可能回授 (粉). 帶電模式追蹤相鄰紅石粉逐格衰減及可讀輸出. 開啟路徑更新順序時, 灰色保留未帶電路段. 單人遊戲先指向起點再觸發, N 為鄰居回呼, W 為方塊狀態寫入. N123:4x2 表示第 123 GT 首次回呼為路徑內第 4 個事件, 共 2 次. 兩種事件共用每刻序號. 只顯示實際捕捉到的事件, 改變起點或路徑會重新監測. 數字表示目前讀值, `?` 表示未知, `...` 表示達到追蹤上限. 這是依當前方塊狀態推算的局部路徑, 不涵蓋所有隔方塊讀取, QC 或瞬間變化.
+- **視覺 > 訊號傳遞路徑**. 指向起點, 在齒輪切換正向或反向. 顏色區分起點 (黃), 分支 (綠) 與可能回授 (粉). 帶電模式追蹤相鄰紅石粉逐格衰減及可讀輸出. 單人開啟路徑更新順序時, 灰色保留未帶電路段. 單人遊戲先指向起點再觸發, N 為鄰居回呼, W 為方塊狀態寫入. N123:4x2 表示第 123 GT 首次回呼為路徑內第 4 個事件, 共 2 次. 兩種事件共用每刻序號. 只顯示實際捕捉到的事件, 改變起點或路徑會重新監測. 數字表示目前讀值, `?` 表示未知, `...` 表示達到追蹤上限. 這是依當前方塊狀態推算的局部路徑, 不涵蓋所有隔方塊讀取, QC 或瞬間變化.
 - **視覺 > 計劃刻優先級**. 指向中繼器或比較器查看預期優先級 `~P` 與條件. 同一執行刻中較小的優先級數字先處理. 單人遊戲另顯示整合伺服器已排程的對應方塊刻, 例如 `已排程 P-1 +2 GT`. 每次只檢查目標區塊佇列中至多 4096 筆, 短暫排程可能在取樣間隔內完成. 活塞的方塊事件另行標示.
-- **視覺 > 更新順序標記**. 單人遊戲先瞄準再觸發. `#` 是所指來源的直接鄰居回呼 (最多 32 次), `W` 是半徑 8 格內鐵軌與紅石粉狀態寫入的微時序 (最多 128 次, 包含放置與形狀變化). 兩者各自以最近發生事件的 GT 編號, 請先核對刻數. 多人無伺服器實測資料. 齒輪可開啟 `~` 六向參考, 不代表實際電路順序.
+- **訊號傳遞路徑 > 齒輪 > 鄰近更新標記**. 單人遊戲先瞄準再觸發. `#` 是所指來源的直接鄰居回呼 (最多 32 次), `M` 是半徑 8 格內鐵軌與紅石粉狀態寫入的微時序 (最多 128 次, 包含放置與形狀變化). 兩者各自以最近發生事件的 GT 編號, 請先核對刻數. 多人無伺服器實測資料. 齒輪可開啟 `~` 六向參考, 不代表實際電路順序.
 
 #### 檢查布林邏輯
 
@@ -181,6 +183,8 @@ The project is actively maintained. Plans include tools for analog circuits, dig
 4. **Install on the client.** Close the game. Place the mod JAR and required library mods in the instance's `mods` folder. In Prism Launcher, you can also add the files through the instance's Mods page. Skip source archives and `-sources.jar` files.
 5. **Verify installation.** Enter a world and run `/modularcircuit`. The feature manager should open.
 
+Release tags identify the Minecraft version. Each page may contain several mod builds. Install only one recommended JAR.
+
 **Before updating**, back up `config/modular_circuit/` and disable or move the old JAR. Keep only one copy of Modular Circuit enabled per instance. When changing Minecraft versions, try a copy of the instance first and check all dependencies again. See the [changelog](CHANGELOG.md) for changes.
 
 ### Usage
@@ -223,8 +227,8 @@ New entries default to the current world or server and require confirmation. You
 
 - **Signal path** follows adjacent connections forward or backward from the targeted block. Yellow marks the origin, green a branch and pink a possible loop. Live tracing follows dust attenuation and visible power. Turn it off to inspect topology. A question mark means unavailable and `...` marks the traversal limit. The local model can miss indirect inputs, quasi-connectivity and transient events.
 - **Scheduled tick priority** shows a predicted `~P` and its condition. Lower numbers run first within a due tick. In singleplayer, a separate queued value comes from the integrated server. It samples up to 4096 entries in the targeted chunk and can miss short-lived ticks. Piston block events are labeled separately.
-- **Path updates**. Aim before triggering. With order enabled, inactive branches appear dim. In singleplayer N marks neighbor callbacks and W marks state writes. N123:4x2 means two callbacks in GT 123, the first at event 4 on this path. Both share a per-tick counter. Changing the path starts a new trace.
-- **Neighbor update order**. Aim before triggering a circuit in singleplayer. `#` marks up to 32 direct neighbor callbacks from the target. `W` marks up to 128 rail and dust state writes within 8 blocks, including placement and shape changes. Each stream counts separately within its latest active GT. Check the tick labels. Multiplayer lacks server traces. The optional `~` six-way reference only illustrates a generic order.
+- **Path updates**. Aim before triggering. In singleplayer with order enabled, inactive branches appear dim. In singleplayer N marks neighbor callbacks and W marks state writes. N123:4x2 means two callbacks in GT 123, the first at event 4 on this path. Both share a per-tick counter. Changing the path starts a new trace.
+- **Signal path > Settings > Local update markers**. Aim before triggering a circuit in singleplayer. `#` marks up to 32 direct neighbor callbacks from the target. `M` marks up to 128 rail and dust state writes within 8 blocks, including placement and shape changes. Each stream counts separately within its latest active GT. Check the tick labels. Multiplayer lacks server traces. The optional `~` six-way reference only illustrates a generic order.
 
 #### Check Boolean logic
 

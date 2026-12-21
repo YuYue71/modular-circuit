@@ -18,10 +18,9 @@ import static tw.yuyue.modularcircuit.visual.Visuals.target;
 public final class CircuitViews {
     private CircuitViews() {}
     public static void register(FeatureRegistrar r) {
-        r.register(new SignalPath());
         var priority=new Priority();
+        r.register(new SignalPath(new LocalOrder(priority)));
         r.register(priority);
-        r.register(new Order(priority));
     }
     static String tr(String key) { return I18n.translate("mc.ui.circuit_"+key); }
     private static final int GOLD=0xffda75, CYAN=0x67efdf;
@@ -79,27 +78,33 @@ public final class CircuitViews {
             current.add(world.getTime(), Direction.fromVector(pos.getX()-from.getX(),pos.getY()-from.getY(),pos.getZ()-from.getZ()));
     }
 
-    private static final class Order extends Visuals.Overlay {
-        final Setting<Boolean> measured=bool("measured",true), arrows=bool("arrows",true);
-        final Setting<Integer> lifetime=integer("lifetime",60,5,400);
+    static final class LocalOrder {
+        final Setting<Boolean> local=bool("local",false), xray=bool("local_xray",false);
+        final Setting<Integer> opacity=integer("local_opacity",95,10,100),
+                background=integer("local_background",47,0,100);
+        final Setting<Boolean> measured=bool("measured",true), arrows=bool("local_arrows",true);
+        final Setting<Integer> lifetime=integer("local_lifetime",60,5,400);
         final Setting<Boolean> micro=bool("micro",true), reference=bool("reference",false);
         final Priority priority;
-        Order(Priority priority) {
-            this.priority=priority;
-            options.addAll(List.of(measured,micro,reference,arrows,lifetime,opacity,xray,background));
+        LocalOrder(Priority priority) { this.priority=priority; }
+        List<Setting<?>> options() {
+            return List.of(local,measured,micro,reference,arrows,lifetime,opacity,xray,background);
         }
-        public String id() { return "update_order"; }
-        public void onDisable() { watch=null; }
-        public void tick() {
+        void clear() { watch=null; }
+        void tick() {
             var client=MinecraftClient.getInstance();
             var pos=target();
-            if (pos==null || !measured.get() || client.getServer()==null) watch=null;
+            if (!local.get() || pos==null || !measured.get() || client.getServer()==null) watch=null;
             else if (watch==null || watch.trace!=micro.get() || !watch.origin.equals(pos) || watch.dimension!=client.world.getRegistryKey())
                 watch=new Watch(client.world,pos,micro.get());
         }
-        void draw(WorldRenderContext ctx,Painter p) {
-            var pos=target();
-            if (pos==null) return;
+        void render(WorldRenderContext ctx,BlockPos pos,Set<BlockPos> path) {
+            if (!local.get() || pos==null || watch==null && !reference.get()) return;
+            try (var p=new Painter(ctx,xray.get(),opacity.get(),background.get())) {
+                draw(ctx,p,pos,path);
+            }
+        }
+        private void draw(WorldRenderContext ctx,Painter p,BlockPos pos,Set<BlockPos> path) {
             var w=watch;
             var world=ctx.world();
             var state=world.getBlockState(pos);
@@ -108,7 +113,7 @@ public final class CircuitViews {
             boolean actual=sample!=null && !sample.events.isEmpty() && now-sample.time<=lifetime.get();
             boolean writes=sample!=null && !sample.changes.isEmpty() && now-sample.changedAt<=lifetime.get();
             double top=Visuals.top(world,pos,state);
-            int row=Visuals.targetRows(state)+(priority.enabled?2:0);
+            int row=Math.max(Visuals.targetRows(state)+(priority.enabled?2:0),(int)Math.ceil((1.30-top)/.194));
             // Generic six-way notifications are a reference only. Dust fans out
             // via a set of positions, and rails can issue additional calls.
             if (actual || reference.get()) {
@@ -139,8 +144,9 @@ public final class CircuitViews {
                     if (!(s.isOf(Blocks.REDSTONE_WIRE) || s.getBlock() instanceof AbstractRailBlock)) continue;
                     int line=b.equals(pos)?row:Visuals.targetRows(s);
                     double y=Visuals.top(world,b,s);
-                    if (!b.equals(pos) && pos.getManhattanDistance(b)==1 && Math.abs(y+line*.194-.65)<.18) line++;
-                    p.label(b,y,line,"W"+shorten(entry.getValue()),color,true);
+                    if (!b.equals(pos) && path.contains(b)) line=Math.max(line+1,(int)Math.ceil((1.30-y)/.194));
+                    else if (!b.equals(pos) && pos.getManhattanDistance(b)==1 && Math.abs(y+line*.194-.65)<.18) line++;
+                    p.label(b,y,line,"M"+shorten(entry.getValue()),color,true);
                 }
             }
         }

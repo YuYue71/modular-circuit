@@ -1,3 +1,9 @@
+# 1.0.1
+
+- Skip the extra topology pass for live paths when no integrated server is available.
+- Moved neighbor notifications and nearby rail and dust updates into Signal path settings. The old standalone entry and shortcut row are gone.
+- Existing path settings take precedence. If the path has no shortcut, the previous update shortcut and mode carry over. Local M labels use a separate counter from path W labels.
+
 # 1.0.0
 
 - Added in-game help for every feature, observed updates along signal paths, waypoint replay and automatic hotbar selection. Older recordings remain readable.

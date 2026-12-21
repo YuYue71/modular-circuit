@@ -28,7 +28,12 @@ final class SignalPath extends Visuals.Overlay {
     private final Set<BlockPos> stack=new HashSet<>(), feedback=new HashSet<>(), splits=new HashSet<>();
     private BlockPos root;
     private boolean reverse, limited, live, highlight;
-    SignalPath() { options.addAll(List.of(direction,order,lifetime,active,budget,values,arrows,loops,opacity,xray,background)); }
+    private final CircuitViews.LocalOrder local;
+    SignalPath(CircuitViews.LocalOrder local) {
+        this.local=local;
+        options.addAll(List.of(direction,order,lifetime,active,budget,values,arrows,loops,opacity,xray,background));
+        options.addAll(local.options());
+    }
     public String id() { return "signal_path"; }
 
     private static boolean wire(BlockState s) { return s.isOf(Blocks.REDSTONE_WIRE); }
@@ -125,6 +130,7 @@ final class SignalPath extends Visuals.Overlay {
     }
     public void onDisable() {
         reset();
+        local.clear();
         root=null;
         liveNodes.clear();
         liveLinks.clear();
@@ -139,8 +145,9 @@ final class SignalPath extends Visuals.Overlay {
         var world=client.world;
         if (hit==null || world==null || !world.isChunkLoaded(hit)) { onDisable();return; }
         root=hit.toImmutable();
+        local.tick();
         live=active.get();
-        highlight=live && order.get();
+        highlight=live && order.get() && client.getServer()!=null;
         liveNodes.clear();
         liveLinks.clear();
         if (highlight) {
@@ -159,6 +166,12 @@ final class SignalPath extends Visuals.Overlay {
             PathTrace.stop();
             stamps=Map.of();
         }
+    }
+    @Override public void renderWorld(WorldRenderContext ctx) {
+        if (MinecraftClient.getInstance().options.hudHidden || root==null) return;
+        // Each painter must flush its own batch before the next one begins.
+        super.renderWorld(ctx);
+        local.render(ctx,root,levels.keySet());
     }
     void draw(WorldRenderContext ctx,Painter p) {
         if (root==null) return;

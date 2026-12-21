@@ -239,6 +239,30 @@ public final class FeatureManager implements FeatureRegistrar {
             if (old.has(key)) settings.add(key, old.get(key).deepCopy());
     }
 
+    private void migrateOrder(JsonObject entries) {
+        if (!registry.containsKey("signal_path") || registry.containsKey("update_order")
+                || !(entries.get("update_order") instanceof JsonObject old)) return;
+        JsonObject path=child(entries,"signal_path");
+        JsonObject settings=child(path,"settings");
+        boolean enabled=bool(old,"enabled",false);
+        if (enabled) path.addProperty("enabled",true);
+        if (!settings.has("local")) settings.addProperty("local",enabled);
+        if (text(path,"hotkey","").isBlank() && !text(old,"hotkey","").isBlank()) {
+            path.addProperty("hotkey",text(old,"hotkey",""));
+            path.addProperty("mode",text(old,"mode","toggle"));
+        }
+        if (old.get("settings") instanceof JsonObject source) {
+            for (String id : List.of("measured","micro","reference","arrows","lifetime","opacity","xray","background")) {
+                String key=switch(id) {
+                    case "measured","micro","reference" -> id;
+                    default -> "local_"+id;
+                };
+                if (!settings.has(key) && source.has(id)) settings.add(key,source.get(id).deepCopy());
+            }
+        }
+        entries.remove("update_order");
+    }
+
     public void load() {
         if (data != null) throw new IllegalStateException("Already loaded");
         data = store.load(e -> error.accept("config", e));
@@ -248,6 +272,7 @@ public final class FeatureManager implements FeatureRegistrar {
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         JsonObject entries = child(data, "features");
         migrateQc(entries);
+        migrateOrder(entries);
         if (registry.containsKey("sequence_replay") && entries.get("sequence_record") instanceof JsonObject old) {
             JsonObject merged=child(entries,"sequence_replay");
             if (text(merged,"hotkey","").isBlank() && !text(old,"hotkey","").isBlank()) {
