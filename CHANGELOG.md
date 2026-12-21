@@ -1,3 +1,66 @@
+# 1.0.0
+
+- Added in-game help for every feature, observed updates along signal paths, waypoint replay and automatic hotbar selection. Older recordings remain readable.
+
+- Added runtime entity IDs, drop groups G0-G3, group filters and optional movement phase labels.
+
+- Lowered priority labels and separated observed rail and dust state writes from direct neighbor notifications.
+- Unified recording and replay with server response checks, disconnect cancellation and disk-backed long sequences.
+
+- Added truth table and Karnaugh map editors with exact two-to-four-input Boolean minimization.
+- Added forward and reverse signal tracing, scheduled tick priority hints and neighbor update order. Singleplayer can show local queue snapshots and observed notifications.
+- Added block interaction recording, controlled replay and local JSON import and export.
+- Added four-channel waveform and logic analysis, edge triggers, pulse measurements and CSV export.
+
+# 0.6.0
+
+- Added a configurable command wheel with named pages, slot swaps and optional direct shortcuts. Existing command scope and confirmation settings apply.
+- Added per-feature shortcut modes, conflict warnings and cancellation of pending input on context changes. Existing bindings keep their default behavior.
+
+# 0.5.2
+
+- Draw label backgrounds before text to preserve brightness through blocks. All seven visual overlays now have independent text background opacity controls.
+
+# 0.5.1
+
+- Preserve extended comparator levels, including side inputs and binary labels. Added a configurable signal color above 15.
+- Added overstacked container plans, automatic and fixed signal widths, channel splitting and joining, and a steady-state comparator chain simulator.
+
+# 0.5.0
+
+- Added a container signal calculator with mixed stack sizes and reverse lookup by target level.
+- Added a redstone signal encoder for decimal, binary, hexadecimal, BCD, Gray and One-Hot.
+
+# 0.4.1
+
+- Read multiplayer lectern levels from observed book pages or an isolated comparator output wire. Discard stale observations on page pulses and unloading.
+- Read comparator sources in singleplayer using server snapshots, skipping unopened loot. Keep estimated input and unknown labels distinct.
+
+# 0.4.0
+
+- Added named command bindings with scope, confirmation and conflict checks.
+- Added a calculator with session history and integer bit operations, plus a timing calculator with a duty cycle diagram.
+
+# 0.3.1
+
+- Count uninterrupted piston extension and retraction as three block entity ticks (3 GT / 1.5 RT). An optional detail line separates two movement steps from finalization.
+- Clarified observer delay and pulse width, hopper locking and cooldown, TNT ignition and fuse, note block and bell events, and jukebox duration.
+
+# 0.3.0
+
+- Fixed powered comparators showing unknown even when their output could be determined. Added shared signal analysis, singleplayer output snapshots and multiplayer estimates.
+- Added comparator inputs and output, standalone QC range with migrated preferences, and piston movement previews.
+
+# 0.2.0
+
+- Added four independent visual overlays for block directions, component timing, signal levels and block power.
+- Added source arrows, numeric power levels and quasi-connectivity inspection with separate settings.
+
+# 0.1.1
+
+- Switched the manager to compact horizontal tabs with inline gear controls.
+- Moved the calculator to Tools and added presets and reversible card order. Model rankings and copied permutations are unchanged.
+
 # 0.1.0
 
 - Added a searchable feature manager, master suspension, keyboard bindings and JSON preferences.

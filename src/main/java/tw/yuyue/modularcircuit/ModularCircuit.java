@@ -3,6 +3,8 @@ package tw.yuyue.modularcircuit;
 import fi.dy.masa.malilib.event.InputEventHandler;
 import fi.dy.masa.malilib.hotkeys.*;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.util.ActionResult;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.client.rendering.v1.*;
@@ -14,7 +16,14 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.text.Text;
 import org.slf4j.LoggerFactory;
 import tw.yuyue.modularcircuit.api.*;
+import tw.yuyue.modularcircuit.analysis.SignalAnalysis;
+import tw.yuyue.modularcircuit.visual.Scope;
+import tw.yuyue.modularcircuit.sequence.Sequences;
 import tw.yuyue.modularcircuit.core.FeatureManager;
+import tw.yuyue.modularcircuit.core.CommandKeys;
+import tw.yuyue.modularcircuit.core.CommandWheel;
+import tw.yuyue.modularcircuit.core.Shortcut;
+import tw.yuyue.modularcircuit.gui.CommandWheelScreen;
 import tw.yuyue.modularcircuit.gui.ModularCircuitScreen;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
@@ -22,10 +31,15 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
 public final class ModularCircuit implements ClientModInitializer, IKeybindProvider {
     private final FeatureManager manager = new FeatureManager(
         FabricLoader.getInstance().getConfigDir().resolve("modular_circuit/config.json"));
+    private final CommandKeys commands = new CommandKeys(manager,
+        FabricLoader.getInstance().getConfigDir().resolve("modular_circuit/commands.json"));
     private ClientWorld world;
     private boolean pendingMenu;
     private boolean editing;
     private Screen tool;
+    private KeybindMulti toolKey;
+    private boolean holdTool, wasDown;
+    private boolean interrupted, suspended;
 
     @Override
     public void onInitializeClient() {
@@ -34,15 +48,32 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
-        Features.register(manager);
-        manager.setScreenListener(() -> tool = MinecraftClient.getInstance().currentScreen);
+        Features.register(manager, commands);
+        manager.setScreenListener(() -> {
+            tool = MinecraftClient.getInstance().currentScreen;
+            toolKey = null;
+            holdTool = false;
+        });
         manager.load();
+        commands.load();
+        manager.setCommandKeys(commands::usesKey);
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (level instanceof ClientWorld local && manager.master())
+                SignalAnalysis.observeUse(local, hit.getBlockPos());
+            return ActionResult.PASS;
+        });
         InputEventHandler.getKeybindManager().registerKeybindProvider(this);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
             dispatcher.register(literal("modularcircuit").executes(ctx -> {
                 pendingMenu = true;
                 return 1;
             })));
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
+            Sequences.clear();
+            Scope.clear();
+            manager.invalidateInput();
+            pendingMenu=false;
+        });
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> manager.shutdown());
         HudRenderCallback.EVENT.register((draw, delta) ->
@@ -52,38 +83,68 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
     }
 
     private void tick(MinecraftClient client) {
+        if (world != client.world || !manager.master() && !suspended) {
+            Scope.clear();
+            Sequences.clear();
+        }
+        suspended = !manager.master();
         if (world != client.world) {
-            if (world != null) manager.leaveWorld();
+            if (world != null) {
+                manager.leaveWorld();
+                if (client.currentScreen instanceof CommandWheelScreen wheel) wheel.close();
+            }
             world = client.world;
         }
         if (pendingMenu) {
             pendingMenu = false;
             client.setScreen(new ModularCircuitScreen(null, manager));
         }
-        if (client.currentScreen != null || !client.isWindowFocused()) manager.releaseAll();
+        boolean blocked = client.currentScreen != null || !client.isWindowFocused();
+        if (blocked && !interrupted) manager.invalidateInput();
+        interrupted = blocked;
         if (client.currentScreen instanceof ModularCircuitScreen) editing = true;
         if (editing && client.currentScreen == null) {
             editing = false;
             manager.save();
             InputEventHandler.getKeybindManager().updateUsedKeys();
         }
-        if (client.currentScreen != tool) tool = null;
-        if (!manager.master() && tool != null) tool.close();
+        if (client.currentScreen != tool) {
+            tool = null;
+            toolKey = null;
+        }
+        if (tool != null) {
+            boolean down = toolKey != null && Shortcut.down(toolKey);
+            if (!manager.master() || !client.isWindowFocused() && holdTool) tool.close();
+            else if (toolKey != null && (holdTool ? !down : down && !wasDown)) {
+                if (tool instanceof CommandWheelScreen wheel) wheel.accept();
+                else tool.close();
+            }
+            wasDown = down;
+        }
+        if (manager.master()) {
+            SignalAnalysis.tick(client);
+            Sequences.tick(client);
+            Scope.sample(client);
+        }
+        else SignalAnalysis.clear();
         manager.tick(world != null);
     }
 
     @Override public void addHotkeys(IKeybindManager target) {}
 
     @Override public void addKeysToMap(IKeybindManager target) {
-        bind(target, manager.menuKey(), null, () -> pendingMenu = true);
+        if (!manager.menuKey().isBlank())
+            target.addKeybindToMap(Shortcut.bind(manager, manager.menuKey(), "press", () -> true,
+                    key -> { pendingMenu = true; return true; }, () -> {}));
         Runnable master = () -> {
             manager.setMaster(!manager.master());
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable(
                 manager.master() ? "mc.power.on" : "mc.power.off"), true);
         };
-        bind(target, manager.masterKey(), null, master);
-        if (!manager.masterKey().isBlank()) {
+        if (!manager.masterKey().isBlank() && !FeatureManager.sameKeys(manager.masterKey(), manager.menuKey())) {
+            target.addKeybindToMap(Shortcut.bind(manager, manager.masterKey(), "press", () -> true,
+                    key -> { master.run(); return true; }, () -> {}));
             var shortcut = KeybindMulti.fromStorageString(manager.masterKey(), KeybindSettings.GUI);
             shortcut.setCallback((action, ignored) -> {
                 if (tool == null || MinecraftClient.getInstance().currentScreen != tool
@@ -93,24 +154,40 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             });
             target.addKeybindToMap(shortcut);
         }
-        for (Feature f : manager.features())
-            bind(target, manager.key(f), f, () -> manager.trigger(f));
+        for (Feature f : manager.features()) {
+            String key = manager.key(f), mode = manager.mode(f);
+            if (key.isBlank() || manager.conflict(f, key)) continue;
+            target.addKeybindToMap(Shortcut.bind(manager, key, mode, manager::master,
+                    binding -> activate(f, mode, binding), () -> manager.release(f)));
+        }
+        commands.bind(target);
     }
 
-    private void bind(IKeybindManager target, String value, Feature feature, Runnable press) {
-        if (value.isBlank()) return;
-        var key = KeybindMulti.fromStorageString(value, KeybindSettings.INGAME_BOTH);
-        key.setCallback((action, ignored) -> {
-            if (action == KeyAction.RELEASE) {
-                if (feature != null) manager.release(feature);
+    private boolean activate(Feature feature, String mode, KeybindMulti key) {
+        boolean hold = mode.equals("hold");
+        if (feature instanceof ContinuousFeature && (hold || mode.equals("inverse"))) {
+            manager.hold(feature);
+        } else if (feature instanceof CommandWheel wheel) {
+            if (!commands.ready()) {
+                var player = MinecraftClient.getInstance().player;
+                if (player != null) player.sendMessage(Text.translatable("mc.wheel.disabled"), true);
                 return false;
             }
-            var client = MinecraftClient.getInstance();
-            if (client.currentScreen != null || !client.isWindowFocused()
-                    || (feature != null && !manager.master())) return false;
-            press.run();
-            return true;
-        });
-        target.addKeybindToMap(key);
+            wheel.open(hold, () -> Shortcut.down(key));
+            if (MinecraftClient.getInstance().currentScreen instanceof CommandWheelScreen screen) {
+                tool = screen;
+                toolKey = hold ? null : key;
+                wasDown = true;
+                holdTool = hold;
+            }
+        } else {
+            manager.trigger(feature);
+            if (feature instanceof ScreenProvider && tool != null) {
+                holdTool = hold;
+                toolKey = hold || mode.equals("toggle") ? key : null;
+                wasDown = true;
+            }
+        }
+        return true;
     }
 }

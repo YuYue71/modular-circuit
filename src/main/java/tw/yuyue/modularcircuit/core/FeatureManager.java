@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import tw.yuyue.modularcircuit.api.*;
 
 /** All mutations and callbacks run on the client thread. */
@@ -18,6 +19,36 @@ public final class FeatureManager implements FeatureRegistrar {
     private final ConfigStore store;
     private final Map<String, Feature> registry = new LinkedHashMap<>();
     private final Map<String, String> keys = new HashMap<>();
+    private final Map<String, String> modes = new HashMap<>();
+    private Predicate<String> commandKey = key -> false;
+    private int inputEpoch;
+    public int inputEpoch() { return inputEpoch; }
+    public void invalidateInput() { inputEpoch++; releaseAll(); }
+    public void setCommandKeys(Predicate<String> check) { commandKey = check; }
+    public boolean usedByCommand(String key) { return !key.isBlank() && commandKey.test(key); }
+
+    public static boolean sameKeys(String a, String b) {
+        if (a.isBlank() || b.isBlank()) return false;
+        return new HashSet<>(Arrays.asList(a.toUpperCase(Locale.ROOT).split(",")))
+                .equals(new HashSet<>(Arrays.asList(b.toUpperCase(Locale.ROOT).split(","))));
+    }
+
+    public boolean conflict(Feature except, String key) {
+        return sameKeys(menuKey,key) || sameKeys(masterKey,key) || usedByCommand(key)
+                || registry.values().stream().anyMatch(other -> other != except && sameKeys(key(other),key));
+    }
+
+    public String mode(Feature f) { return modes.get(f.id()); }
+    public void setMode(Feature f, String value) {
+        if (!f.triggerModes().contains(value)) throw new IllegalArgumentException(value);
+        release(f);
+        modes.put(f.id(),value);
+        changed();
+    }
+    public void hold(Feature f) {
+        if (allowed(f) && f instanceof ContinuousFeature && held.add(f.id())) sync(f);
+    }
+
     private final Set<String> enabled = new HashSet<>();
     private final Set<String> held = new HashSet<>();
     private final Map<String, ContinuousFeature> running = new LinkedHashMap<>();
@@ -48,6 +79,10 @@ public final class FeatureManager implements FeatureRegistrar {
         for (Setting<?> s : f.settings()) {
             if (!names.add(s.id())) throw new IllegalArgumentException(f.id() + "." + s.id());
         }
+        var choices = f.triggerModes();
+        if (choices.isEmpty() || !Set.of("press","release","hold","inverse","toggle","double").containsAll(choices))
+            throw new IllegalArgumentException("Invalid trigger modes for " + f.id());
+        modes.put(f.id(),choices.get(0));
         registry.put(f.id(), f);
         keys.put(f.id(), f.defaultKey());
         if (f instanceof ToggleFeature t && t.defaultEnabled()) enabled.add(f.id());
@@ -62,6 +97,7 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     public void setMaster(boolean state) {
+        inputEpoch++;
         master = state;
         held.clear();
         registry.values().forEach(this::sync);
@@ -77,7 +113,7 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     public boolean modified(Feature f) {
-        return !key(f).equals(f.defaultKey())
+        return !key(f).equals(f.defaultKey()) || !mode(f).equals(f.triggerModes().get(0))
                 || (f instanceof ToggleFeature t && enabled(f) != t.defaultEnabled())
                 || f.settings().stream().anyMatch(Setting::modified);
     }
@@ -85,6 +121,7 @@ public final class FeatureManager implements FeatureRegistrar {
     public void reset(Feature f) {
         f.settings().forEach(Setting::reset);
         setKey(f, f.defaultKey());
+        setMode(f, f.triggerModes().get(0));
         if (f instanceof ToggleFeature t) setEnabled(f, t.defaultEnabled());
     }
 
@@ -117,6 +154,7 @@ public final class FeatureManager implements FeatureRegistrar {
     private void stop(Feature f) {
         ContinuousFeature removed = running.remove(f.id());
         if (removed != null) {
+            if (f.id().equals("command_keys")) inputEpoch++;
             try { removed.onDisable(); }
             catch (RuntimeException e) { error.accept(f.id(), e); }
         }
@@ -132,7 +170,8 @@ public final class FeatureManager implements FeatureRegistrar {
 
     private void sync(Feature f) {
         if (!(f instanceof ContinuousFeature c)) return;
-        if (!allowed(f) || !(enabled(f) || held.contains(f.id()))) stop(f);
+        boolean desired = held.contains(f.id()) ? !"inverse".equals(mode(f)) : enabled(f);
+        if (!allowed(f) || !desired) stop(f);
         else if (running.putIfAbsent(f.id(), c) == null) {
             try { c.onEnable(); }
             catch (RuntimeException e) { fail(c, e); }
@@ -161,6 +200,7 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     public void leaveWorld() {
+        inputEpoch++;
         inWorld = false;
         held.clear();
         registry.values().forEach(this::sync);
@@ -187,6 +227,18 @@ public final class FeatureManager implements FeatureRegistrar {
         return obj.get(key) instanceof JsonPrimitive p && p.isBoolean() ? p.getAsBoolean() : fallback;
     }
 
+    // Split the old nested QC preference once. Keep the original object intact for downgrades.
+    private void migrateQc(JsonObject entries) {
+        if (!registry.containsKey("qc") || entries.has("qc")
+                || !(entries.get("power") instanceof JsonObject power)
+                || !(power.get("settings") instanceof JsonObject old)) return;
+        var qc = child(entries, "qc");
+        qc.addProperty("enabled", bool(power, "enabled", false) && bool(old, "qc", true));
+        var settings = child(qc, "settings");
+        for (String key : List.of("arrows", "numbers", "pointed", "radius", "opacity", "xray"))
+            if (old.has(key)) settings.add(key, old.get(key).deepCopy());
+    }
+
     public void load() {
         if (data != null) throw new IllegalStateException("Already loaded");
         data = store.load(e -> error.accept("config", e));
@@ -195,9 +247,23 @@ public final class FeatureManager implements FeatureRegistrar {
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         JsonObject entries = child(data, "features");
+        migrateQc(entries);
+        if (registry.containsKey("sequence_replay") && entries.get("sequence_record") instanceof JsonObject old) {
+            JsonObject merged=child(entries,"sequence_replay");
+            if (text(merged,"hotkey","").isBlank() && !text(old,"hotkey","").isBlank()) {
+                merged.addProperty("hotkey",text(old,"hotkey",""));
+                merged.addProperty("mode",text(old,"mode","press"));
+            }
+            JsonObject config=child(merged,"settings");
+            if (!config.has("limit") && old.get("settings") instanceof JsonObject previous && previous.has("limit"))
+                config.add("limit",previous.get("limit").deepCopy());
+            entries.remove("sequence_record");
+        }
         for (Feature f : registry.values()) {
             JsonObject entry = child(entries, f.id());
             keys.put(f.id(), text(entry, "hotkey", f.defaultKey()));
+            String mode = text(entry, "mode", "");
+            if (f.triggerModes().contains(mode)) modes.put(f.id(),mode);
             if (f instanceof ToggleFeature t) {
                 if (bool(entry, "enabled", t.defaultEnabled())) enabled.add(f.id());
                 else enabled.remove(f.id());
@@ -228,6 +294,7 @@ public final class FeatureManager implements FeatureRegistrar {
         for (Feature f : registry.values()) {
             JsonObject entry = child(entries, f.id());
             entry.addProperty("hotkey", key(f));
+            entry.addProperty("mode", mode(f));
             if (f instanceof ToggleFeature) entry.addProperty("enabled", enabled(f));
             JsonObject params = child(entry, "settings");
             for (Setting<?> s : f.settings()) {

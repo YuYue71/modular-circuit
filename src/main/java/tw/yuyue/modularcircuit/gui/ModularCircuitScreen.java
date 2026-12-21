@@ -12,14 +12,21 @@ import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.core.FeatureManager;
+import tw.yuyue.modularcircuit.core.CommandWheel;
 
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public final class ModularCircuitScreen extends Screen {
-    private enum Tab { ALL, CATEGORY, KEYS, GENERAL }
-    private record Binding(Text label, String value, String initial, Consumer<String> write) {}
+    private enum Tab { ALL, VISUAL, FEATURES, TOOLS, FIXES, OTHER;
+        String id() { return name().toLowerCase(Locale.ROOT); }
+        static Tab of(Feature f) {
+            for (Tab value : values()) if (value != ALL && value.id().equals(f.category())) return value;
+            return OTHER;
+        }
+     }
+    private record Binding(Feature feature, Text label, String value, String initial, Consumer<String> write) {}
     private record Row(Text label, Text hint, boolean modified, RowControls controls) {}
     private interface RowControls { int add(int y); }
 
@@ -33,15 +40,15 @@ public final class ModularCircuitScreen extends Screen {
     private final Map<Integer, Setting<?>> colors = new HashMap<>();
     private Binding recording;
     private Tab tab = Tab.ALL;
-    private String category = "", query = "";
+    private String query = "";
     private Feature detail;
-    private boolean enabledOnly, modifiedOnly, refresh;
+    private boolean modifiedOnly, refresh, keyPage, searching, focusSearch;
     private int left, right, top, visible, scroll;
     private TextFieldWidget search;
-    private static final int STEP = 24, GOLD = 0xFFE09A, DIM = 0xA5BCCF;
+    private static final int STEP = 20, H = 17, GOLD = 0xFFE09A, DIM = 0xA5BCCF;
 
     public ModularCircuitScreen(Screen parent, FeatureManager manager) {
-        super(t("title"));
+        super(Text.literal("Modular Circuit"));
         this.parent = parent;
         this.manager = manager;
     }
@@ -52,7 +59,7 @@ public final class ModularCircuitScreen extends Screen {
 
     private static Text state(boolean on) {
         return Text.translatable("mc.gui." + (on ? "on" : "off"))
-                .formatted(on ? Formatting.GREEN : Formatting.GRAY);
+                .formatted(on ? Formatting.GREEN : Formatting.RED);
     }
 
     private static Text name(Feature f) { return Text.translatable("mc.feature." + f.id() + ".name"); }
@@ -64,14 +71,34 @@ public final class ModularCircuitScreen extends Screen {
         ButtonWidget b = addDrawableChild(ButtonWidget.builder(shown, ignored -> {
             run.run();
             refresh = true;
-        }).dimensions(x, y, w, 20).build());
+        }).dimensions(x, y, w, H).build());
         if (trim) b.setTooltip(Tooltip.of(label));
         return b;
     }
 
     private String page() {
-        return detail != null ? "detail/" + detail.id() : tab == Tab.CATEGORY ? "category/" + category : tab.name();
+        return keyPage ? "keys" : tab.id();
     }
+
+    // Draw tiny icons on the GUI pixel grid, independent of resource-pack glyph coverage.
+    private ButtonWidget icon(int x, int y, boolean gear, boolean selected, Text hint, Runnable run) {
+        ButtonWidget b = addDrawableChild(new ButtonWidget(x, y, 18, H,
+                Text.literal(gear ? "⚙" : "⌕"), ignored -> { run.run(); refresh = true; },
+                text -> text.get()) {
+            @Override public void drawMessage(DrawContext ctx, net.minecraft.client.font.TextRenderer font, int color) {
+                int[] pixels = gear ? GEAR : SEARCH;
+                for (int r = 0; r < pixels.length; r++)
+                    for (int c = 0; c < 11; c++)
+                        if ((pixels[r] & 1 << c) != 0)
+                            ctx.fill(getX()+4+c, getY()+3+r, getX()+5+c, getY()+4+r, selected ? 0xFFFFDF70 : color);
+            }
+            @Override protected net.minecraft.text.MutableText getNarrationMessage() { return hint.copy(); }
+        });
+        b.setTooltip(Tooltip.of(hint));
+        return b;
+    }
+    private static final int[] GEAR = {112,630,1022,508,1911,1911,1911,508,1022,630,112};
+    private static final int[] SEARCH = {480,528,1032,1032,1032,1032,540,494,7,3,1};
 
     private void offset(int next) {
         offsets.put(page(), Math.max(0, Math.min(rows.size() - visible, next)));
@@ -84,83 +111,77 @@ public final class ModularCircuitScreen extends Screen {
         bindings.clear();
         labelWidths.clear();
         colors.clear();
-        left = Math.max(8, (width - 630) / 2);
-        right = width - left;
+        left = 10;
+        right = Math.min(width - left, left + 506);
         int span = right - left;
-        top = detail != null ? 55 : tab == Tab.GENERAL ? 56 : 82;
-        visible = Math.max(1, (height - top - 32) / STEP);
+        top = 70;
+        visible = Math.max(1, (height - top - 26) / STEP);
         search = null;
-        button(right - 100, 6, 100, t("master", state(manager.master())), () -> manager.setMaster(!manager.master()));
-        bindings.add(new Binding(t("menuKey"), manager.menuKey(), FeatureManager.DEFAULT_MENU, manager::setMenuKey));
-        bindings.add(new Binding(t("masterKey"), manager.masterKey(), FeatureManager.DEFAULT_MASTER, manager::setMasterKey));
+        button(width - 96, 6, 86, t("master", state(manager.master())), () -> manager.setMaster(!manager.master()));
+        bindings.add(new Binding(null, t("menuKey"), manager.menuKey(), FeatureManager.DEFAULT_MENU, manager::setMenuKey));
+        bindings.add(new Binding(null, t("masterKey"), manager.masterKey(), FeatureManager.DEFAULT_MASTER, manager::setMasterKey));
         for (Feature f : manager.features())
-            bindings.add(new Binding(name(f), manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
+            bindings.add(new Binding(f, name(f), manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
 
-        if (detail == null) {
-            int w = (span - 9) / 4;
-            List<String> categories = manager.features().stream().map(Feature::category).distinct().toList();
-            if (!categories.isEmpty() && !categories.contains(category)) category = categories.get(0);
-            for (Tab item : Tab.values()) {
-                Text label = item == Tab.CATEGORY && !category.isEmpty()
-                        ? category(category).copy().append(" >") : t(item.name().toLowerCase(Locale.ROOT));
-                int x = left + item.ordinal() * (w + 3);
-                ButtonWidget b = button(x, 31, item == Tab.GENERAL ? right - x : w,
-                        item == tab ? label.copy().formatted(Formatting.YELLOW) : label, () -> {
-                    if (item == Tab.CATEGORY && tab == item)
-                        category = categories.get((categories.indexOf(category) + 1) % categories.size());
-                    tab = item;
-                });
-                b.active = item != Tab.CATEGORY || !categories.isEmpty();
-            }
-            if (tab != Tab.GENERAL) {
-                search = addDrawableChild(new TextFieldWidget(textRenderer, left + 1, 57,
-                        span - 159, 18, t("search")));
-                search.setMaxLength(128);
-                search.setText(query);
-                search.setPlaceholder(t("search"));
-                search.setChangedListener(value -> {
-                    query = value;
-                    offsets.clear();
-                    refresh = true;
-                });
-                button(right - 154, 56, 75, filter("enabled", enabledOnly), () -> {
-                    enabledOnly = !enabledOnly;
-                    offsets.clear();
-                });
-                button(right - 76, 56, 76, filter("modified", modifiedOnly), () -> {
-                    modifiedOnly = !modifiedOnly;
-                    offsets.clear();
-                });
-            }
+        int x = left;
+        for (Tab item : Tab.values()) {
+            Text label = item == Tab.ALL ? t("all") : category(item.id());
+            int w = textRenderer.getWidth(label) + 14;
+            ButtonWidget part = button(x, 26, w, !keyPage && tab == item
+                    ? label.copy().formatted(Formatting.YELLOW) : label, () -> {
+                keyPage = false;
+                tab = item;
+                detail = null;
+            });
+            part.active = keyPage || tab != item;
+            x += w + 3;
         }
+        icon(left, 47, false, searching, t("search"), () -> {
+            searching = !searching;
+            focusSearch = searching;
+            query = "";
+            offsets.clear();
+        });
+        if (searching) {
+            search = addDrawableChild(new TextFieldWidget(textRenderer, left+22, 48,
+                    Math.min(span-134, 214), H-2, t("search")));
+            search.setMaxLength(128);
+            search.setText(query);
+            search.setPlaceholder(t("search"));
+            search.setChangedListener(value -> {
+                query = value;
+                offsets.clear();
+                refresh = true;
+            });
+        }
+        int filterX = searching ? left + Math.min(span-134, 214) + 26 : left + 21;
+        Text filter = filter("modified", modifiedOnly);
+        button(filterX, 47, Math.min(106, textRenderer.getWidth(filter)+12), filter, () -> {
+            modifiedOnly = !modifiedOnly;
+            offsets.clear();
+        });
 
         List<Feature> matches = new ArrayList<>();
-        if (tab == Tab.GENERAL || tab == Tab.KEYS) {
-            for (Binding bind : bindings.subList(0, 2)) {
-                boolean changed = !bind.initial.equals(bind.value);
-                if (tab == Tab.GENERAL || (!enabledOnly && (!modifiedOnly || changed) && matches(bind.label.getString())))
+        if (keyPage) {
+            for (Binding bind : bindings) {
+                boolean changed = bindingChanged(bind);
+                if ((!modifiedOnly || changed) && matches(bind.label.getString()))
                     rows.add(new Row(bind.label, bind.label, changed, y -> keyControls(bind, y)));
             }
-        }
-        if (tab != Tab.GENERAL) {
+        } else {
             int index = 2;
             for (Feature f : manager.features()) {
                 Binding bind = bindings.get(index++);
                 Text desc = Text.translatable("mc.feature." + f.id() + ".description");
-                if (detail != null) {
-                    if (detail != f) continue;
-                } else if ((tab == Tab.CATEGORY && !category.equals(f.category()))
-                        || (enabledOnly && (!(f instanceof ToggleFeature) || !manager.enabled(f)))
-                        || (modifiedOnly && !manager.modified(f))
+                if ((tab != Tab.ALL && tab != Tab.of(f)) || (modifiedOnly && !manager.modified(f))
                         || !matches(name(f).getString() + " " + desc.getString() + " " + f.id())) continue;
                 matches.add(f);
                 Text hint = name(f).copy().append("\n").append(desc).append("\n")
-                        .append(category(f.category())).append(" / " + f.id());
-                rows.add(new Row(name(f), hint, manager.modified(f),
-                        y -> tab == Tab.KEYS ? keyControls(bind, y) : featureControls(f, bind, y)));
-                if (detail != null) for (Setting<?> s : f.settings()) {
+                        .append(category(Tab.of(f).id())).append(" / " + f.id());
+                rows.add(new Row(name(f), hint, manager.modified(f), y -> featureControls(f, bind, y)));
+                if (detail == f) for (Setting<?> s : f.settings()) {
                     Text label = Text.translatable("mc.feature." + f.id() + "." + s.id());
-                    rows.add(new Row(label, label, s.modified(), y -> edit(s, label, y)));
+                    rows.add(new Row(Text.literal("    ").append(label), label, s.modified(), y -> edit(s, label, y)));
                 }
             }
         }
@@ -172,20 +193,26 @@ public final class ModularCircuitScreen extends Screen {
             int end = row.controls.add(y);
             labelWidths.put(y, end - left - 14);
         }
-        if (detail == null && (tab == Tab.ALL || tab == Tab.CATEGORY))
+        if (!keyPage && matches.size() > 1)
             button(left, bottom, 94, t("resetPage"), () -> client.setScreen(new ConfirmScreen(ok -> {
                 if (ok) matches.forEach(manager::reset);
                 client.setScreen(this);
             }, t("confirm"), t("warning", matches.size())))).active = !matches.isEmpty();
         if (rows.size() > visible) {
-            ButtonWidget prev = button(right - 151, bottom, 22, Text.literal("<"), () -> offset(scroll - visible));
-            ButtonWidget next = button(right - 92, bottom, 22, Text.literal(">"), () -> offset(scroll + visible));
+            ButtonWidget prev = button(right - 211, bottom, 22, Text.literal("<"), () -> offset(scroll - visible));
+            ButtonWidget next = button(right - 157, bottom, 22, Text.literal(">"), () -> offset(scroll + visible));
             prev.setTooltip(Tooltip.of(t("previous")));
             next.setTooltip(Tooltip.of(t("next")));
             prev.active = scroll > 0;
             next.active = scroll + visible < rows.size();
         }
-        button(right - 66, bottom, 66, t(detail == null ? "done" : "back"), this::close);
+        button(width - 134, bottom, 64, t(keyPage ? "back" : "keys"), () -> {
+            keyPage = !keyPage;
+            detail = null;
+            query = "";
+            modifiedOnly = false;
+        });
+        button(width - 67, bottom, 57, t("done"), () -> client.setScreen(parent));
     }
 
     private boolean matches(String text) {
@@ -197,14 +224,35 @@ public final class ModularCircuitScreen extends Screen {
     }
 
     private int keyControls(Binding bind, int y) {
-        hotkey(bind, right - 176, y, 120);
-        button(right - 53, y, 53, t("reset"), () -> bind.write.accept(bind.initial)).active = !bind.value.equals(bind.initial);
-        return right - 176;
+        int start = right - (bind.feature == null ? 176 : 240);
+        hotkey(bind, start, y, 120);
+        if (bind.feature != null) modeButton(bind.feature, right - 117, y);
+        button(right - 53, y, 53, t("reset"), () -> {
+            bind.write.accept(bind.initial);
+            if (bind.feature != null) manager.setMode(bind.feature, bind.feature.triggerModes().get(0));
+        }).active = bindingChanged(bind);
+        return start;
+    }
+
+    private boolean bindingChanged(Binding b) {
+        return !b.initial.equals(b.value) || b.feature != null
+                && !manager.mode(b.feature).equals(b.feature.triggerModes().get(0));
+    }
+
+    private void modeButton(Feature feature, int x, int y) {
+        var modes = feature.triggerModes();
+        String current = manager.mode(feature);
+        var control = button(x, y, 61, t("mode." + current), () ->
+                manager.setMode(feature, modes.get((modes.indexOf(current)+1)%modes.size())));
+        control.active = modes.size() > 1;
+        control.setTooltip(Tooltip.of(t("mode_hint." + current)));
     }
 
     private void hotkey(Binding bind, int x, int y, int w) {
         String used = bindings.stream().filter(other -> other != bind && !bind.value.isBlank()
-                && bind.value.equalsIgnoreCase(other.value)).map(other -> other.label.getString()).collect(Collectors.joining(", "));
+                && FeatureManager.sameKeys(bind.value, other.value)).map(other -> other.label.getString()).collect(Collectors.joining(", "));
+        if (manager.usedByCommand(bind.value))
+            used = (used.isEmpty() ? "" : used + ", ") + Text.translatable("mc.feature.command_keys.name").getString();
         Text key = bind.value.isBlank() ? t("unbound") : Text.literal(bind.value.replace(",", " + "));
         ButtonWidget b = button(x, y, w, used.isEmpty() ? key : Text.literal("! ").append(key).formatted(Formatting.RED),
                 () -> { recording = bind; chord.clear(); });
@@ -212,10 +260,12 @@ public final class ModularCircuitScreen extends Screen {
     }
 
     private int featureControls(Feature f, Binding bind, int y) {
-        int keyWidth = Math.min(126, (right - left) / 5);
-        int x = right - 118 - keyWidth;
+        int keyWidth = Math.min(137, Math.max(41, (right - left) - 328));
+        int x = right - 194 - keyWidth;
         ButtonWidget action;
-        if (f instanceof ToggleFeature) {
+        if (f instanceof CommandWheel wheel) {
+            action = button(x, y, 50, t("arrange"), () -> client.setScreen(wheel.editor(this)));
+        } else if (f instanceof ToggleFeature) {
             action = button(x, y, 50, state(manager.enabled(f)), () -> manager.setEnabled(f, !manager.enabled(f)));
         } else {
             action = button(x, y, 50, t(f instanceof ActionFeature ? "open" : "hold"), () -> manager.trigger(f));
@@ -224,10 +274,23 @@ public final class ModularCircuitScreen extends Screen {
             else if (f.requiresWorld() && client.world == null) action.setTooltip(Tooltip.of(t("world")));
         }
         hotkey(bind, x + 53, y, keyWidth);
-        ButtonWidget settings = button(right - 62, y, 29, Text.literal("..."), () -> detail = f);
-        settings.setTooltip(Tooltip.of(t("settings")));
-        settings.active = detail == null && !f.settings().isEmpty();
-        ButtonWidget reset = button(right - 30, y, 30, Text.literal("R"), () -> manager.reset(f));
+        modeButton(f, right - 139, y);
+        ButtonWidget settings = icon(right - 75, y, true, detail == f, t("settings"), () -> {
+            if (f instanceof SettingsScreenProvider custom) {
+                client.setScreen(custom.settingsScreen(this));
+                return;
+            }
+            detail = detail == f ? null : f;
+            if (detail != null) {
+                int index = (y - top) / STEP + scroll;
+                offsets.put(page(), Math.min(index, Math.max(scroll, index + f.settings().size() + 1 - visible)));
+            }
+        });
+        settings.active = f instanceof SettingsScreenProvider || !f.settings().isEmpty();
+        button(right-55,y,18,Text.literal("!").formatted(Formatting.YELLOW),
+                () -> client.setScreen(new FeatureHelp(this,f,bind.value)))
+                .setTooltip(Tooltip.of(t("help",name(f))));
+        ButtonWidget reset = button(right - 35, y, 35, t("reset"), () -> manager.reset(f));
         reset.active = manager.modified(f);
         reset.setTooltip(Tooltip.of(t("reset")));
         return x;
@@ -252,7 +315,7 @@ public final class ModularCircuitScreen extends Screen {
             boolean color = s.type() == Setting.Type.COLOR;
             if (color) colors.put(y, s);
             TextFieldWidget field = addDrawableChild(new TextFieldWidget(textRenderer,
-                    x + (color ? 19 : 1), y + 1, color ? 100 : 118, 18, label));
+                    x + (color ? 19 : 1), y + 1, color ? 100 : 118, H-2, label));
             field.setMaxLength(Math.max(4096, s.text().length()));
             field.setText(s.text());
             field.setChangedListener(value -> {
@@ -271,7 +334,8 @@ public final class ModularCircuitScreen extends Screen {
             boolean hadFocus = search != null && search.isFocused();
             int cursor = hadFocus ? search.getCursor() : 0;
             clearAndInit();
-            if (hadFocus && search != null) {
+            if ((hadFocus || focusSearch) && search != null) {
+                focusSearch = false;
                 setInitialFocus(search);
                 search.setCursor(cursor, false);
             }
@@ -282,7 +346,8 @@ public final class ModularCircuitScreen extends Screen {
         if (detail != null) {
             detail = null;
             refresh = true;
-        } else client.setScreen(parent);
+        } else if (keyPage) { keyPage = false; refresh = true; }
+        else client.setScreen(parent);
     }
 
     @Override public void removed() {
@@ -333,22 +398,17 @@ public final class ModularCircuitScreen extends Screen {
     }
 
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
-        super.renderBackground(ctx, mx, my, delta);
-        ctx.fillGradient(left - 6, 0, right + 6, height, 0xF0152334, 0xF00A101C);
-        ctx.fill(left - 6, 0, right + 6, 2, 0xFFFFCD76);
-        ctx.drawTextWithShadow(textRenderer, title, left, 12, GOLD);
-        if (right - left > 360)
-            ctx.drawTextWithShadow(textRenderer, "0.1.0", left + textRenderer.getWidth(title) + 7, 12, DIM);
-        if (detail != null)
-            ctx.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(
-                    name(detail).getString() + " / " + t("option").getString(), right - left), left, 36, GOLD);
+        if (client.world == null) super.renderBackground(ctx, mx, my, delta);
+        ctx.fill(0, 0, width, height, 0xA6000000);
+        ctx.drawTextWithShadow(textRenderer, title, left, 10, 0xFFFFFF);
+        if (keyPage) ctx.drawTextWithShadow(textRenderer, t("keys"), left + 94, 10, GOLD);
         if (rows.isEmpty()) ctx.drawCenteredTextWithShadow(textRenderer, t("empty"), width / 2, top + 6, DIM);
         for (int i = scroll; i < Math.min(rows.size(), scroll + visible); i++) {
             Row row = rows.get(i);
             int y = top + (i - scroll) * STEP;
-            boolean hover = my >= y && my < y + 20 && mx >= left && mx < right;
-            ctx.fill(left, y, right, y + 20, hover ? 0xFF314861 : 0xFF1D2E41);
-            ctx.fill(left, y, left + 2, y + 20, row.modified ? 0xFFFFCD76 : 0xFF466480);
+            boolean hover = my >= y && my < y + H && mx >= left && mx < right;
+            if (hover || row.label.getString().startsWith("    "))
+                ctx.fill(left, y, right, y + H, hover ? 0x38FFFFFF : 0x74000000);
             if (colors.containsKey(y)) {
                 int rgb = Integer.parseInt(colors.get(y).text().substring(1, 7), 16);
                 ctx.fill(right - 175, y + 3, right - 161, y + 17, 0xFF000000 | rgb);
@@ -357,18 +417,14 @@ public final class ModularCircuitScreen extends Screen {
             String value = row.label.getString();
             if (textRenderer.getWidth(value) > limit)
                 value = textRenderer.trimToWidth(value, limit - 10) + "...";
-            ctx.drawTextWithShadow(textRenderer, value, left + 7, y + 6, row.modified ? GOLD : 0xEFF5FF);
+            ctx.drawTextWithShadow(textRenderer, value, left + 3, y + 4, row.modified ? GOLD : 0xEFF5FF);
             if (hover && mx < left + limit + 14 && recording == null) setTooltip(row.hint);
         }
-        int y = height - 19;
-        int start = left + ((detail == null && (tab == Tab.ALL || tab == Tab.CATEGORY)) ? 101 : 0);
-        int end = right - (rows.size() > visible ? 156 : 70);
-        if (rows.size() > visible)
-            ctx.drawCenteredTextWithShadow(textRenderer, Integer.toString(scroll + 1), right - 110, y, GOLD);
-        Text count = manager.master() ? t("active", manager.features().stream().filter(manager::active).count()) : t("paused");
-        String info = rows.size() + "  /  " + count.getString();
-        if (textRenderer.getWidth(info) <= end - start)
-            ctx.drawTextWithShadow(textRenderer, info, start, y, DIM);
+        if (rows.size() > visible) {
+            int px = right - 173;
+            ctx.drawCenteredTextWithShadow(textRenderer, Integer.toString(scroll + 1), px, height - 21, GOLD);
+        }
+        if (!manager.master() && width > 400) ctx.drawTextWithShadow(textRenderer, t("paused"), left+105, height-21, DIM);
     }
 
     @Override public void render(DrawContext ctx, int mx, int my, float delta) {

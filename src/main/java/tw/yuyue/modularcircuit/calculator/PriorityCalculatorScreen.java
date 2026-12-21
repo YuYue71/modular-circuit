@@ -16,6 +16,8 @@ public class PriorityCalculatorScreen extends Screen {
     private List<String> tokens = List.of();
     private int selected = -1, scroll = 0, visualScroll = 0;
     private final Screen parent;
+    private final String initialInput;
+    private final boolean reverse;
     private Text status = tr("model");
     private String separator = "";
 
@@ -24,9 +26,11 @@ public class PriorityCalculatorScreen extends Screen {
     }
     private int listTop, listBottom, listLeft, listRight, visualTop, visualBottom, visualLeft, visualRight;
 
-    public PriorityCalculatorScreen(Screen parent) {
+    public PriorityCalculatorScreen(Screen parent, String initialInput, boolean reverse) {
         super(tr("title"));
         this.parent = parent;
+        this.initialInput = initialInput;
+        this.reverse = reverse;
     }
 
     @Override public void close() {
@@ -34,7 +38,7 @@ public class PriorityCalculatorScreen extends Screen {
     }
 
     @Override protected void init() {
-        String current = input == null ? "01234" : input.getText();
+        String current = input == null ? initialInput : input.getText();
         int span = width - 32;
         int step = (span + 4) / 4;
         input = new TextFieldWidget(textRenderer, 16, 38, span - 92, 20, tr("input"));
@@ -93,7 +97,7 @@ public class PriorityCalculatorScreen extends Screen {
         String selectionLabel=rows.isEmpty()?"": " " + (selected+1) + "/" + rows.size();
         context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr("order").getString()+selectionLabel,Math.max(0,visualRight-visualLeft)),visualLeft,listTop-12,0xFFFFFF);
         context.fill(visualLeft-2,visualTop-2,visualRight,visualBottom,0x88000000);
-        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr("guide").getString(),visualRight-visualLeft-8),visualLeft+4,visualTop+3,0xFFCE78);
+        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr(reverse ? "guide_reverse" : "guide").getString(),visualRight-visualLeft-8),visualLeft+4,visualTop+3,0xFFCE78);
 
         if(selected>=0 && selected<rows.size()) {
             List<String> row=rows.get(selected);
@@ -107,28 +111,30 @@ public class PriorityCalculatorScreen extends Screen {
             int cardRight=visualRight-8;
             context.enableScissor(visualLeft+2,visualTop+16,visualRight-2,visualBottom-2);
             for(int i=visualScroll;i<Math.min(row.size(),visualScroll+visibleCards);i++) {
-                String symbol=row.get(i);
+                // Reverse only the card layout. Ranks and copied permutations stay in model order.
+                int index = reverse ? row.size() - 1 - i : i;
+                String symbol=row.get(index);
                 int cardY=firstCardY+(i-visualScroll)*itemStep;
                 int cardWidth=cardRight-cardX;
                 if(cardWidth<=0 || cardY+cardHeight>visualBottom-3) break;
-                int cardColor=i==0?0xDD3A4E38:0xCC263746;
-                int borderColor=i==0?0xFFFFD36A:0xFF6F9AB5;
+                int cardColor=index==0?0xDD3A4E38:0xCC263746;
+                int borderColor=index==0?0xFFFFD36A:0xFF6F9AB5;
                 context.fill(cardX,cardY,cardRight,cardY+cardHeight,cardColor);
                 context.drawBorder(cardX,cardY,cardWidth,cardHeight,borderColor);
 
                 int badgeLeft=cardX+5, badgeTop=cardY+5;
-                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,i==0?0xFFB47A20:0xFF365B78);
-                context.drawCenteredTextWithShadow(textRenderer,Integer.toString(i+1),badgeLeft+15,badgeTop+11,0xFFFFFF);
+                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,index==0?0xFFB47A20:0xFF365B78);
+                context.drawCenteredTextWithShadow(textRenderer,Integer.toString(index+1),badgeLeft+15,badgeTop+11,0xFFFFFF);
 
                 int textX=badgeLeft+38, textWidth=Math.max(0,cardRight-textX-6);
-                String rankText=(i==0 ? tr("first") : tr("rank",i+1)).getString();
-                context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(rankText,textWidth),textX,cardY+4,i==0?0xFFFFD36A:0xFFEAF4FA);
+                String rankText=(index==0 ? tr("first") : tr("rank",index+1)).getString();
+                context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(rankText,textWidth),textX,cardY+4,index==0?0xFFFFD36A:0xFFEAF4FA);
                 var component=ComponentRegistry.find(symbol);
                 String detail=component==null?tr("custom").getString():Text.translatable(component.displayName()).getString()+"  /  "+component.delayTicks()+" RT";
                 context.drawText(textRenderer,textRenderer.trimToWidth(symbol+" / "+detail,textWidth),textX,cardY+18,0xD6E5ED,false);
 
                 if(i<row.size()-1 && i<visualScroll+visibleCards-1) {
-                    context.drawCenteredTextWithShadow(textRenderer,"↓",cardX+20,cardY+cardHeight+1,0xFFCE78);
+                    context.drawCenteredTextWithShadow(textRenderer,reverse ? "↑" : "↓",cardX+20,cardY+cardHeight+1,0xFFCE78);
                 }
             }
             context.disableScissor();
