@@ -271,6 +271,24 @@ public final class FeatureManager implements FeatureRegistrar {
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         JsonObject entries = child(data, "features");
+        if (registry.containsKey("visual_mode") && entries.get("visual_mode") instanceof JsonObject overlay) {
+            var settings=child(overlay,"settings");
+            settings.remove("hud_entity_ids");
+            settings.remove("line_entity_ids");
+            if (settings.has("layout")) {
+                var keys=new ArrayList<>(Arrays.asList(text(settings,"layout","").split(",")));
+                if (keys.removeIf("entity_ids"::equals)) settings.addProperty("layout",String.join(",",keys));
+            }
+            String oldView=text(settings,"view","");
+            if (Set.of("full","focus","compact","target").contains(oldView)) {
+                // Before the toggle was introduced, Full meant bypass the shared renderer.
+                overlay.addProperty("enabled",!oldView.equals("full"));
+                settings.addProperty("range",oldView.equals("full")?"focus":oldView);
+                boolean filtered=settings.entrySet().stream().anyMatch(e->
+                        e.getKey().startsWith("hud_") && !bool(settings,e.getKey(),true));
+                settings.addProperty("view",filtered?"custom":"smart");
+            }
+        }
         migrateQc(entries);
         migrateOrder(entries);
         if (registry.containsKey("sequence_replay") && entries.get("sequence_record") instanceof JsonObject old) {

@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.analysis.SignalAnalysis;
 import tw.yuyue.modularcircuit.visual.Scope;
+import tw.yuyue.modularcircuit.visual.VisualDisplay;
 import tw.yuyue.modularcircuit.sequence.Sequences;
 import tw.yuyue.modularcircuit.core.FeatureManager;
 import tw.yuyue.modularcircuit.core.CommandKeys;
@@ -33,6 +34,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         FabricLoader.getInstance().getConfigDir().resolve("modular_circuit/config.json"));
     private final CommandKeys commands = new CommandKeys(manager,
         FabricLoader.getInstance().getConfigDir().resolve("modular_circuit/commands.json"));
+    private final VisualDisplay display = new VisualDisplay();
     private ClientWorld world;
     private boolean pendingMenu;
     private boolean editing;
@@ -49,6 +51,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
         Features.register(manager, commands);
+        display.register(manager);
         manager.setScreenListener(() -> {
             tool = MinecraftClient.getInstance().currentScreen;
             toolKey = null;
@@ -70,20 +73,30 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             })));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             Sequences.clear();
+            display.clear();
             Scope.clear();
             manager.invalidateInput();
             pendingMenu=false;
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> manager.shutdown());
-        HudRenderCallback.EVENT.register((draw, delta) ->
-            manager.dispatch(HudRenderer.class, r -> r.renderHud(draw, delta)));
-        WorldRenderEvents.LAST.register(ctx ->
-            manager.dispatch(WorldRenderer.class, r -> r.renderWorld(ctx)));
+        HudRenderCallback.EVENT.register((draw, delta) -> {
+            if (manager.master() && !display.hidden()) {
+                manager.dispatch(HudRenderer.class, r -> r.renderHud(draw, delta));
+                display.hud(draw);
+            }
+        });
+        WorldRenderEvents.LAST.register(ctx -> {
+            if (!manager.master() || display.hidden()) return;
+            display.begin(ctx);
+            try { manager.dispatch(WorldRenderer.class, r -> r.renderWorld(ctx)); }
+            finally { display.finish(); }
+        });
     }
 
     private void tick(MinecraftClient client) {
         if (world != client.world || !manager.master() && !suspended) {
+            display.clear();
             Scope.clear();
             Sequences.clear();
         }

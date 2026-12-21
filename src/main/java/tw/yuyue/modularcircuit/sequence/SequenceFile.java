@@ -7,53 +7,129 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.regex.Pattern;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import static tw.yuyue.modularcircuit.sequence.Sequences.*;
 
 final class SequenceFile {
-    private SequenceFile() {}
+    private static SequenceFile active;
+    private static final long RESERVE=256L*1024*1024;
+    private enum State { WORKING, CANCELLED, COMMITTING }
+    private final java.util.concurrent.atomic.AtomicReference<State> state=
+            new java.util.concurrent.atomic.AtomicReference<>(State.WORKING);
+    private final boolean load;
+    private final String name=file;
+    private final StepStore tape;
+    private BlockPos origin;
+    private volatile int completed;
+    private volatile long free=-1;
+
+    private SequenceFile(boolean load) {
+        this.load=load;
+        tape=load?new StepStore():steps;
+        origin=start();
+    }
+
+    static boolean busy() { return active!=null; }
+    static void cancel() {
+        if (active!=null) active.state.compareAndSet(State.WORKING,State.CANCELLED);
+    }
+
+    static Text progress() {
+        return Text.translatable("mc.ui.seq_"+(active.load?"reading":"writing"),
+                active.completed,active.free<0?"...":active.free/(1024*1024));
+    }
+
+    // Until completion the worker exclusively owns the tape, including its page cache.
+    static void begin(boolean load) {
+        if (busy() || recording || playing) throw new IllegalStateException();
+        var client=mc();
+        var world=client.world;
+        var job=new SequenceFile(load);
+        var worker=new Thread(()->{
+            String result;
+            try {
+                job.process();
+                result=load?"loaded":"exported";
+            } catch (LowSpace e) { result="low_space"; }
+            catch (Exception e) { result="error"; }
+            String status=result;
+            client.execute(()->{
+                if (client.world!=world) cancel();
+                active=null;
+                boolean cancelled=job.state.get()==State.CANCELLED;
+                if (load) {
+                    if (cancelled || !status.equals("loaded")) job.tape.clear();
+                    else replace(job.origin,job.tape);
+                }
+                String message=cancelled?"cancelled":status;
+                if (client.currentScreen instanceof SequenceScreen screen) screen.finished(message);
+                else if (client.player!=null)
+                    client.player.sendMessage(Text.translatable("mc.ui.seq_"+message),true);
+            });
+        },"Modular Circuit sequence I/O");
+        worker.setDaemon(true);
+        active=job;
+        try { worker.start(); }
+        catch (RuntimeException e) { active=null;throw e; }
+    }
+
+    private static final class LowSpace extends IOException {}
+    private void checkSpace(Path dir) throws IOException {
+        free=dir.toFile().getUsableSpace();
+        if (free>0 && free<RESERVE) throw new LowSpace();
+    }
+
+    private void checkpoint() throws IOException {
+        if (state.get()==State.CANCELLED) throw new InterruptedIOException();
+    }
+
     private static final Gson GSON=new Gson();
     private static final Set<String> V1=Set.of("gt","kind","x","y","z","face","u","v","w","yaw","pitch",
             "hand","block","item","sneak");
     private static final Set<String> MOVEMENT=Set.of("px","py","pz","slot","jump","sprint","flying");
+    private static final Pattern DIGEST=Pattern.compile("[0-9a-f]{64}");
     private static final Pattern ID=Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
-    static void transfer(boolean load) throws IOException {
-        if (!file.matches("[a-zA-Z0-9_-]{1,40}") || file.matches("(?i)CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]"))
+    private void process() throws IOException {
+        checkpoint();
+        if (!name.matches("[a-zA-Z0-9_-]{1,40}") || name.matches("(?i)CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]"))
             throw new IOException();
         Path base=FabricLoader.getInstance().getConfigDir().resolve("modular_circuit");
         Path dir=base.resolve("sequences");
         Files.createDirectories(dir);
-        Path path=dir.resolve(file+".json");
+        Path path=dir.resolve(name+".json");
         if (Files.isSymbolicLink(dir) || Files.isSymbolicLink(path)) throw new IOException();
         if (!load) {
-            if (steps.isEmpty() || Files.exists(path,LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+            checkSpace(dir);
+            if (tape.isEmpty() || Files.exists(path,LinkOption.NOFOLLOW_LINKS)) throw new IOException();
             Path tmp=Files.createTempFile(dir,"sequence-",".part");
             try {
                 try (var out=new JsonWriter(Files.newBufferedWriter(tmp))) {
-                    var p=start();
-                    out.beginObject().name("version").value(2).name("x").value(p.getX())
+                    var p=origin;
+                    out.beginObject().name("version").value(3).name("x").value(p.getX())
                         .name("y").value(p.getY()).name("z").value(p.getZ()).name("actions").beginArray();
                     var adapter=GSON.getAdapter(Step.class);
-                    for (var s:steps) adapter.write(out,s);
+                    for (var s:tape) {
+                        checkpoint();
+                        adapter.write(out,s);
+                        if ((++completed&2047)==0) checkSpace(dir);
+                    }
                     out.endArray().endObject();
                 }
+                // Cancellation wins until the completed file is ready to publish.
+                if (!state.compareAndSet(State.WORKING,State.COMMITTING)) throw new InterruptedIOException();
                 Files.move(tmp,path);
             } finally { Files.deleteIfExists(tmp); }
             return;
         }
         if (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)) throw new IOException();
-        StepStore pending=new StepStore();
-        try {
-            BlockPos origin;
-            try (var in=new JsonReader(new BoundedTokens(Files.newBufferedReader(path)))) {
-                origin=read(in,pending);
-            }
-            replace(origin,pending);
-        } finally {
-            if (pending!=steps) pending.clear();
+        var temp=Path.of(System.getProperty("java.io.tmpdir"));
+        checkSpace(temp);
+        try (var in=new JsonReader(new BoundedTokens(Files.newBufferedReader(path)))) {
+            origin=read(in,tape,temp);
         }
     }
 
@@ -73,7 +149,7 @@ final class SequenceFile {
         }
     }
 
-    private static BlockPos read(JsonReader in,StepStore pending) throws IOException {
+    private BlockPos read(JsonReader in,StepStore pending,Path temp) throws IOException {
         // JSON object order is arbitrary. If actions come first, infer their schema
         // from the first complete row and verify it against the header at the end.
         int version=0,schema=0,x=0,y=0,z=0;
@@ -90,8 +166,10 @@ final class SequenceFile {
                 case "actions" -> {
                     in.beginArray();
                     while (in.hasNext()) {
+                        checkpoint();
                         if (pending.size()==Integer.MAX_VALUE) throw new IOException();
                         schema=readStep(in,pending,schema==0?version:schema);
+                        if ((++completed&2047)==0) checkSpace(temp);
                     }
                     in.endArray();
                 }
@@ -110,7 +188,7 @@ final class SequenceFile {
         Kind kind=null;
         Direction face=null;
         Hand hand=null;
-        String block=null,item=null;
+        String block=null,item=null,fingerprint="";
         boolean sneak=false,jump=false,sprint=false,flying=false;
         Set<String> seen=new HashSet<>();
         in.beginObject();
@@ -132,6 +210,7 @@ final class SequenceFile {
                 case "hand" -> hand=Hand.valueOf(string(in));
                 case "block" -> block=string(in);
                 case "item" -> item=string(in);
+                case "fingerprint" -> fingerprint=string(in);
                 case "sneak" -> sneak=in.nextBoolean();
                 case "px" -> px=number(in);
                 case "py" -> py=number(in);
@@ -144,8 +223,9 @@ final class SequenceFile {
             }
         }
         in.endObject();
-        int format=seen.size()==V1.size()?1:2;
-        if ((schema!=0 && schema!=format) || !seen.containsAll(V1) || (format==2 && !seen.containsAll(MOVEMENT))
+        int format=seen.contains("fingerprint")?3:seen.size()==V1.size()?1:2;
+        if ((schema!=0 && schema!=format) || !seen.containsAll(V1) || (format>=2 && !seen.containsAll(MOVEMENT))
+                || !(fingerprint.isEmpty() || fingerprint.equals("-") || DIGEST.matcher(fingerprint).matches())
                 || !valid(x,y,z) || gt<0 || gt>72000 || !unit(u) || !unit(v) || !unit(w)
                 || !(Math.abs(pitch)<=90) || !(Math.abs(yaw)<=180)
                 || !ID.matcher(item).matches() || !ID.matcher(block).matches()) throw new IOException();
@@ -158,7 +238,7 @@ final class SequenceFile {
                     || z!=Math.floor(pz))) throw new IOException();
         }
         pending.add(new Step(gt,kind,x,y,z,face,u,v,w,(float)yaw,(float)pitch,hand,block,item,sneak,
-                px,py,pz,slot,jump,sprint,flying));
+                px,py,pz,slot,jump,sprint,flying,fingerprint));
         return format;
     }
 

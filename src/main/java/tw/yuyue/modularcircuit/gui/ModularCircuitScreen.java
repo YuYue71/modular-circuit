@@ -12,7 +12,9 @@ import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.core.FeatureManager;
-import tw.yuyue.modularcircuit.core.CommandWheel;
+import tw.yuyue.modularcircuit.visual.VisualDisplay;
+import tw.yuyue.modularcircuit.visual.Visuals;
+
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -169,19 +171,46 @@ public final class ModularCircuitScreen extends Screen {
                     rows.add(new Row(bind.label, bind.label, changed, y -> keyControls(bind, y)));
             }
         } else {
-            int index = 2;
-            for (Feature f : manager.features()) {
-                Binding bind = bindings.get(index++);
-                Text desc = Text.translatable("mc.feature." + f.id() + ".description");
-                if ((tab != Tab.ALL && tab != Tab.of(f)) || (modifiedOnly && !manager.modified(f))
-                        || !matches(name(f).getString() + " " + desc.getString() + " " + f.id())) continue;
+            var ordered=new ArrayList<>(bindings);
+            if (tab==Tab.VISUAL) ordered.sort(Comparator.comparingInt(b->
+                    b.feature!=null && b.feature.id().equals("visual_mode") ? 0 : 1));
+            for (Binding bind:ordered) {
+                Feature f=bind.feature;
+                if (f==null || !f.listed()) continue;
+                Text desc=Text.translatable("mc.feature."+f.id()+".description");
+                var children=bindings.stream().filter(b->b.feature!=null && f.id().equals(b.feature.parentId())).toList();
+                boolean changed=manager.modified(f) || children.stream().anyMatch(b->manager.modified(b.feature));
+                if ((tab!=Tab.ALL && tab!=Tab.of(f)) || modifiedOnly && !changed) continue;
+                boolean mainMatch=matches(name(f).getString()+" "+desc.getString()+" "+f.id());
+                boolean nested=!query.isBlank() && (settingMatch(f) || children.stream().anyMatch(b->
+                        matches(b.label.getString()+" "+b.feature.id()) || settingMatch(b.feature)));
+                if (!mainMatch && !nested) continue;
                 matches.add(f);
-                Text hint = name(f).copy().append("\n").append(desc).append("\n")
-                        .append(category(Tab.of(f).id())).append(" / " + f.id());
-                rows.add(new Row(name(f), hint, manager.modified(f), y -> featureControls(f, bind, y)));
-                if (detail == f) for (Setting<?> s : f.settings()) {
-                    Text label = Text.translatable("mc.feature." + f.id() + "." + s.id());
-                    rows.add(new Row(Text.literal("    ").append(label), label, s.modified(), y -> edit(s, label, y)));
+                Text hint=name(f).copy().append("\n").append(desc).append("\n")
+                        .append(category(Tab.of(f).id())).append(" / "+f.id());
+                rows.add(new Row(name(f),hint,changed,y->featureControls(f,bind,y,changed)));
+                if (detail!=f && !nested) continue;
+                boolean narrow=nested && detail!=f;
+                if (f instanceof SettingsScreenProvider custom && !children.isEmpty()) {
+                    rows.add(new Row(t("commands"),desc,false,y->{
+                        button(right-120,y,120,t("open"),()->client.setScreen(custom.settingsScreen(this)));
+                        return right-120;
+                    }));
+                }
+                if (f.id().equals("signal_path")) {
+                    for (String group:List.of("route","timing","appearance"))
+                        addSettings(f,group,narrow);
+                } else if (f.id().equals("visual_mode")) {
+                    addSettings(f,"display_options",narrow);
+                    addLayout((VisualDisplay)f,narrow);
+                } else addSettings(f,"",narrow);
+                for (var child:children) {
+                    boolean childMatch=matches(child.label.getString()+" "+child.feature.id());
+                    if (narrow && !childMatch && !settingMatch(child.feature)) continue;
+                    rows.add(new Row(Text.literal("    ").append(child.label),
+                            Text.translatable("mc.feature."+child.feature.id()+".description"),
+                            bindingChanged(child),y->keyControls(child,y)));
+                    addSettings(child.feature,"",narrow && !childMatch);
                 }
             }
         }
@@ -195,7 +224,7 @@ public final class ModularCircuitScreen extends Screen {
         }
         if (!keyPage && matches.size() > 1)
             button(left, bottom, 94, t("resetPage"), () -> client.setScreen(new ConfirmScreen(ok -> {
-                if (ok) matches.forEach(manager::reset);
+                if (ok) matches.forEach(this::resetGroup);
                 client.setScreen(this);
             }, t("confirm"), t("warning", matches.size())))).active = !matches.isEmpty();
         if (rows.size() > visible) {
@@ -213,6 +242,97 @@ public final class ModularCircuitScreen extends Screen {
             modifiedOnly = false;
         });
         button(width - 67, bottom, 57, t("done"), () -> client.setScreen(parent));
+    }
+
+    private void resetGroup(Feature owner) {
+        manager.reset(owner);
+        for (var f:manager.features()) if (owner.id().equals(f.parentId())) manager.reset(f);
+    }
+
+    private Text label(Feature f,Setting<?> s) {
+        return Text.translatable("mc.feature."+f.id()+"."+s.id());
+    }
+    private boolean settingMatch(Feature f) {
+        if (f instanceof VisualDisplay && matches(t("hotbar_fields").getString())) return true;
+        return f.settings().stream().anyMatch(s->!s.id().startsWith("line_") && !s.id().equals("layout")
+                && matches(label(f,s).getString()+" "+s.id()));
+    }
+    private String group(String id) {
+        return switch(id) {
+            case "direction","live","budget","values","arrows","loops" -> "route";
+            case "opacity","xray","background","local_opacity","local_xray","local_background" -> "appearance";
+            default -> "timing";
+        };
+    }
+    private void addSettings(Feature f,String group,boolean narrow) {
+        boolean heading=!group.isEmpty();
+        for (var s:f.settings()) {
+            if (f.id().equals("visual_mode")) {
+                if (s.id().startsWith("hud_") || s.id().startsWith("line_") || s.id().equals("layout")) continue;
+            } else if (!group.isEmpty() && !group.equals(group(s.id()))) continue;
+            Text label=label(f,s);
+            if (narrow && !matches(label.getString()+" "+s.id())) continue;
+            if (heading) {
+                heading=false;
+                Text title=t(group).copy().formatted(Formatting.AQUA);
+                rows.add(new Row(title,title,false,y->right));
+            }
+            boolean unavailable=client.world!=null && client.getServer()==null &&
+                    (f.id().equals("signal_path") && Set.of("order","lifetime","measured","micro","local_lifetime").contains(s.id())
+                    || f.id().equals("tick_priority") && s.id().equals("queue"));
+            boolean managed=Visuals.sharedRange(f) && VisualDisplay.managesRange()
+                    && (s.id().equals("pointed") || s.id().equals("radius"));
+            var reason=managed?t("managed_range"):t("local_only");
+            rows.add(new Row(Text.literal("    ").append(label),unavailable || managed?reason:label,s.modified(),y->{
+                if (!unavailable && !managed) return edit(f,s,label,y);
+                var control=button(right-176,y,176,reason,()->{});
+                control.setTooltip(Tooltip.of(reason));
+                control.active=false;
+                return right-176;
+            }));
+        }
+    }
+
+    private void addLayout(VisualDisplay display,boolean narrow) {
+        boolean heading=true;
+        for (String id:display.order()) {
+            var field=display.field(id);
+            var line=display.row(id);
+            Text label=label(display,field);
+            if (narrow && !matches(label.getString()+" "+field.id()+" "+t("hotbar_fields").getString())) continue;
+            if (heading) {
+                heading=false;
+                rows.add(new Row(t("hotbar_fields"),t("layout_hint"),false,y->{
+                    button(right-84,y,84,t("layout_reset"),display::resetLayout);
+                    return right-84;
+                }));
+            }
+            int index=display.order().indexOf(id);
+            rows.add(new Row(Text.literal("  "+(index+1)+". ").append(label),t("layout_hint"),
+                    field.modified() || line.modified(),y->{
+                int x=right-161;
+                var toggle=button(x,y,44,display.custom()?state(field.get()):t("smart"),()->{
+                    field.parse(Boolean.toString(!field.get()));
+                    manager.changed();
+                });
+                toggle.active=display.custom();
+                toggle.setTooltip(Tooltip.of(t("custom_hint")));
+                var row=button(x+46,y,63,t("line_"+line.get()),()->{
+                    line.parse(line.choices().get((line.choices().indexOf(line.get())+1)%3));
+                    manager.changed();
+                });
+                row.setTooltip(Tooltip.of(t("layout_hint")));
+                for (int step:new int[]{-1,1}) {
+                    var move=button(x+(step<0?111:137),y,24,Text.literal(step<0?"▲":"▼"),()->{
+                        display.move(id,step);
+                        if (step<0 && y==top || step>0 && y==top+(visible-1)*STEP) offset(scroll+step);
+                    });
+                    move.active=index+step>=0 && index+step<display.order().size();
+                    move.setTooltip(Tooltip.of(t(step<0?"move_up":"move_down")));
+                }
+                return x;
+            }));
+        }
     }
 
     private boolean matches(String text) {
@@ -259,13 +379,11 @@ public final class ModularCircuitScreen extends Screen {
         if (!used.isEmpty()) b.setTooltip(Tooltip.of(t("conflict", used)));
     }
 
-    private int featureControls(Feature f, Binding bind, int y) {
+    private int featureControls(Feature f, Binding bind, int y, boolean changed) {
         int keyWidth = Math.min(137, Math.max(41, (right - left) - 328));
         int x = right - 194 - keyWidth;
         ButtonWidget action;
-        if (f instanceof CommandWheel wheel) {
-            action = button(x, y, 50, t("arrange"), () -> client.setScreen(wheel.editor(this)));
-        } else if (f instanceof ToggleFeature) {
+        if (f instanceof ToggleFeature) {
             action = button(x, y, 50, state(manager.enabled(f)), () -> manager.setEnabled(f, !manager.enabled(f)));
         } else {
             action = button(x, y, 50, t(f instanceof ActionFeature ? "open" : "hold"), () -> manager.trigger(f));
@@ -276,27 +394,27 @@ public final class ModularCircuitScreen extends Screen {
         hotkey(bind, x + 53, y, keyWidth);
         modeButton(f, right - 139, y);
         ButtonWidget settings = icon(right - 75, y, true, detail == f, t("settings"), () -> {
-            if (f instanceof SettingsScreenProvider custom) {
+            if (f instanceof SettingsScreenProvider custom && bindings.stream().noneMatch(b->b.feature!=null && f.id().equals(b.feature.parentId()))) {
                 client.setScreen(custom.settingsScreen(this));
                 return;
             }
             detail = detail == f ? null : f;
             if (detail != null) {
                 int index = (y - top) / STEP + scroll;
-                offsets.put(page(), Math.min(index, Math.max(scroll, index + f.settings().size() + 1 - visible)));
+                offsets.put(page(),index);
             }
         });
         settings.active = f instanceof SettingsScreenProvider || !f.settings().isEmpty();
         button(right-55,y,18,Text.literal("!").formatted(Formatting.YELLOW),
                 () -> client.setScreen(new FeatureHelp(this,f,bind.value)))
                 .setTooltip(Tooltip.of(t("help",name(f))));
-        ButtonWidget reset = button(right - 35, y, 35, t("reset"), () -> manager.reset(f));
-        reset.active = manager.modified(f);
+        ButtonWidget reset = button(right - 35, y, 35, t("reset"), () -> resetGroup(f));
+        reset.active = changed;
         reset.setTooltip(Tooltip.of(t("reset")));
         return x;
     }
 
-    private int edit(Setting<?> s, Text label, int y) {
+    private int edit(Feature owner, Setting<?> s, Text label, int y) {
         ButtonWidget reset = button(right - 53, y, 53, t("reset"), () -> {
             s.reset();
             manager.changed();
@@ -306,7 +424,7 @@ public final class ModularCircuitScreen extends Screen {
         int x = right - 176;
         if (!choices.isEmpty()) {
             Text value = s.type() == Setting.Type.BOOLEAN ? state(Boolean.parseBoolean(s.text())) :
-                    Text.translatableWithFallback("mc.feature." + detail.id() + "." + s.id() + "." + s.text(), s.text());
+                    Text.translatableWithFallback("mc.feature." + owner.id() + "." + s.id() + "." + s.text(), s.text());
             button(x, y, 120, value, () -> {
                 s.parse(choices.get((choices.indexOf(s.text()) + 1) % choices.size()));
                 manager.changed();

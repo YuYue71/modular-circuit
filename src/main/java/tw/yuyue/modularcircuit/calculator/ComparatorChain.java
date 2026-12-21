@@ -16,6 +16,12 @@ public final class ComparatorChain implements ScreenProvider {
     public List<Setting<?>> settings() { return List.of(stages); }
     public Screen createScreen(Screen parent) { return new Chain(parent); }
 
+    Screen fromSignal(Screen parent,int power) {
+        var chain=new Chain(parent);
+        chain.rear=Integer.toString(power);
+        return chain;
+    }
+
     private static final class Stage {
         String left="0",right="0";
         boolean subtract;

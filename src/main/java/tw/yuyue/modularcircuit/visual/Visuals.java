@@ -26,14 +26,24 @@ public final class Visuals {
         registrar.register(new EntityIds());
     }
 
+    public static boolean sharedRange(Feature f) { return f instanceof Nearby; }
+
     static BlockPos target() {
         var hit = MinecraftClient.getInstance().crosshairTarget;
         return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK ? b.getBlockPos() : null;
     }
 
     abstract static class Overlay implements ToggleFeature, WorldRenderer {
-        final Setting<Boolean> xray = bool("xray", false);
-        final Setting<Integer> opacity = integer("opacity", 95, 10, 100),
+        final Setting<Boolean> xray = bool("xray", switch (id()) {
+            case "signal", "qc", "comparator", "signal_path", "tick_priority" -> true;
+            default -> false;
+        });
+        final Setting<Integer> opacity = integer("opacity", switch (id()) {
+            case "compass" -> 60;
+            case "signal", "delay", "comparator" -> 70;
+            case "power", "qc" -> 45;
+            default -> 95;
+        }, 10, 100),
                 background = integer("background", 47, 0, 100);
         final List<Setting<?>> options = new ArrayList<>();
         public String category() { return "visual"; }
@@ -41,7 +51,7 @@ public final class Visuals {
         public List<Setting<?>> settings() { return options; }
         public void renderWorld(WorldRenderContext ctx) {
             if (MinecraftClient.getInstance().options.hudHidden) return;
-            try (var painter = new Painter(ctx, xray.get(), opacity.get(), background.get())) { draw(ctx, painter); }
+            try (var painter = new Painter(ctx, xray.get(), opacity.get(), background.get())) { painter.layer=id(); draw(ctx, painter); }
         }
         abstract void draw(WorldRenderContext ctx, Painter p);
     }
@@ -84,8 +94,20 @@ public final class Visuals {
         Iterator<BlockPos> cursor;
         BlockPos origin;
         int range;
+        record Candidate(BlockPos pos,BlockState state,double distance) {}
+        final List<Candidate> visible=new ArrayList<>();
+        void prepare(WorldRenderContext ctx,BlockPos center) {
+            visible.clear();
+            for (var pos:current) {
+                if (!VisualDisplay.visible(pos) || !ctx.world().isChunkLoaded(pos)
+                        || !ctx.frustum().isVisible(new Box(pos).expand(.6))) continue;
+                var state=ctx.world().getBlockState(pos);
+                if (!state.isAir()) visible.add(new Candidate(pos,state,pos.getSquaredDistance(center)));
+            }
+        }
 
         void clear() {
+            visible.clear();
             current = Set.of();
             building.clear();
             cursor = null;
@@ -93,7 +115,7 @@ public final class Visuals {
 
         void tick(ClientWorld world, BlockPos center) {
             int radius = 0;
-            for (var layer : active) if (!layer.pointed.get()) radius = Math.max(radius, layer.radius.get());
+            for (var layer : active) if (!layer.targetOnly()) radius = Math.max(radius, layer.scanRadius());
             if (radius == 0) { clear(); return; }
             if (cursor == null || range != radius || !origin.isWithinDistance(center, radius)) {
                 if (range != radius || origin == null || !origin.isWithinDistance(center, radius)) clear();
@@ -126,6 +148,18 @@ public final class Visuals {
     // The order of rendering depends on when the toggles were enabled.
     // Reserve rows from active features, independently of render order.
     private static Scan liveScan;
+    static boolean hasOutput(ClientWorld world,BlockPos pos,int level) {
+        if (liveScan==null || level<0) return false;
+        var state=world.getBlockState(pos);
+        for (var layer:liveScan.active) {
+            if (!VisualDisplay.includes(pos,layer.id())) continue;
+            if (layer instanceof ComparatorInfo info && info.output.get() && state.isOf(Blocks.COMPARATOR)) return true;
+            if (layer instanceof Signal signal && signal.output.get() && (level!=0 || signal.zero.get())
+                    && Readings.signal(world,pos,state)==level) return true;
+        }
+        return false;
+    }
+
     static int targetRows(BlockState state) {
         if (liveScan==null) return 0;
         int row=0, end=0;
@@ -155,8 +189,10 @@ public final class Visuals {
     }
     private abstract static class Nearby extends Overlay {
         final Scan scan;
-        final Setting<Boolean> pointed = bool("pointed", false);
+        final Setting<Boolean> pointed = bool("pointed", !id().equals("power"));
         final Setting<Integer> radius = integer("radius", 16, 1, 32);
+        boolean targetOnly() { return VisualDisplay.targetOnly(pointed.get()); }
+        int scanRadius() { return VisualDisplay.scanRange(radius.get()); }
         Nearby(Scan scan, int line) {
             this.scan = scan;
             this.line = line;
@@ -182,7 +218,7 @@ public final class Visuals {
             var player = MinecraftClient.getInstance().player;
             if (player == null) return;
             int row = 0;
-            for (var layer : scan.active) if (layer.line < line && !layer.pointed.get()) row++;
+            for (var layer : scan.active) if (layer.line < line && !layer.targetOnly()) row++;
             boolean extraStage = scan.active.stream().anyMatch(layer -> layer.line < line
                     && layer instanceof Timing t && t.stages.get());
             if (focus != null) {
@@ -192,13 +228,26 @@ public final class Visuals {
                 if (extraStage && state.getBlock() instanceof PistonBlock) focusedRow++;
                 show(world, focus, state, p, focusedRow, true);
             }
-            if (pointed.get()) return;
+            for (var pin:VisualDisplay.pinned()) if (!pin.equals(focus) && world.isChunkLoaded(pin)) {
+                int slot=0;
+                for (var other:scan.active) if (other.line<line) slot++;
+                var state=world.getBlockState(pin);
+                if (extraStage && state.getBlock() instanceof PistonBlock) slot++;
+                show(world,pin,state,p,slot,true);
+            }
+            if (targetOnly()) return;
             int budget = 384;
             var center = player.getBlockPos();
-            for (var pos : scan.current) {
-                if (pos.equals(focus) || pos.getSquaredDistance(center) > radius.get() * radius.get()
-                        || !world.isChunkLoaded(pos) || !ctx.frustum().isVisible(new Box(pos).expand(0.6))) continue;
-                var state = world.getBlockState(pos);
+            // Render dispatch and scan.active both follow enable order.
+            for (var first:scan.active) if (!first.targetOnly()) {
+                if (first==this) scan.prepare(ctx,center);
+                break;
+            }
+            for (var candidate:scan.visible) {
+                var pos=candidate.pos;
+                if (pos.equals(focus) || VisualDisplay.pinned().contains(pos)
+                        || candidate.distance>scanRadius()*scanRadius()) continue;
+                var state=candidate.state;
                 int offset = extraStage && state.getBlock() instanceof PistonBlock ? 1 : 0;
                 if (!state.isAir() && show(world, pos, state, p, row + offset, false) && --budget == 0) break;
             }
@@ -212,7 +261,7 @@ public final class Visuals {
     private static final class Timing extends Nearby {
         final Setting<String> units = choice("units", "both", "both", "gt", "rt");
         final Setting<Boolean> zero = bool("zero", true);
-        final Setting<Boolean> stages = bool("piston_stages", false);
+        final Setting<Boolean> stages = bool("piston_stages", true);
         Timing(Scan scan) { super(scan, 1); configure(units, stages, zero); }
         public String id() { return "delay"; }
         boolean show(ClientWorld w, BlockPos pos, BlockState s, Painter p, int row, boolean focused) {
@@ -232,7 +281,7 @@ public final class Visuals {
             }
             double y = moving ? 1.12 : height(w, pos, s);
             p.label(pos, y, row, text, 0x8cdeff, focused && (base || moving));
-            if ((base || moving) && stages.get())
+            if ((base || moving) && stages.get() && !VisualDisplay.smartTarget(pos))
                 p.label(pos, y, row + 1, Readings.pistonStages(units.get()), 0xc0eeff, focused);
             return true;
         }
@@ -241,7 +290,7 @@ public final class Visuals {
     private static final class Signal extends Nearby {
         final Setting<String> format = choice("format", "decimal", "decimal", "hex", "binary");
         final Setting<Boolean> input = bool("input", false), output = bool("output", true),
-            analog = bool("analog", false), zero = bool("zero", true), gradient = bool("gradient", true);
+            analog = bool("analog", false), zero = bool("zero", true), gradient = bool("gradient", false);
         final Setting<String> extended = color("extended", "#62F5DE");
         Signal(Scan scan) { super(scan, 0); configure(format, output, input, analog, zero, gradient, extended); }
         public String id() { return "signal"; }
@@ -256,11 +305,16 @@ public final class Visuals {
         }
         boolean show(ClientWorld w, BlockPos pos, BlockState s, Painter p, int row, boolean focused) {
             var reading = s.isOf(Blocks.COMPARATOR) ? SignalAnalysis.comparator(w, pos) : null;
-            int n = reading != null ? reading.output() : Readings.signal(w, pos, s);
+            boolean shared = reading!=null && VisualDisplay.includes(pos,"comparator") && scan.active.stream().anyMatch(layer ->
+                    layer instanceof ComparatorInfo info && info.output.get() && (focused ||
+                    !info.targetOnly() && pos.isWithinDistance(MinecraftClient.getInstance().player.getBlockPos(),info.scanRadius()+.01))
+                    && VisualDisplay.detail(pos));
+            int n = shared ? -2 : reading != null ? reading.output() : Readings.signal(w, pos, s);
             int a = analog.get() ? Readings.analog(w, pos, s) : -2;
-            if (n == -2 && a == -2) return false;
+            if (n == -2 && a == -2 && !(shared && input.get())) return false;
             boolean consumer = Readings.inferred(s);
             int in = input.get() && !consumer ? (reading == null ? Readings.input(w, pos) : reading.rear()) : -2;
+            if (shared && scan.active.stream().anyMatch(layer -> layer instanceof ComparatorInfo info && info.rear.get())) in=-2;
             String prefix = consumer ? (n < 0 ? "I " : "~I ") : input.get() ? "O " : "";
             if (reading != null && reading.estimated() && n >= 0) prefix += "~";
             String source = a >= 0 && SignalAnalysis.estimatedLectern(w, pos) ? "C ~" : "C ";
@@ -360,7 +414,7 @@ public final class Visuals {
     private static final class ComparatorInfo extends Nearby {
         final Setting<Boolean> rear = bool("rear", true), sides = bool("sides", true),
                 output = bool("output", true), mode = bool("mode", true), formula = bool("formula", false),
-                estimates = bool("estimates", true);
+                estimates = bool("estimates", false);
         ComparatorInfo(Scan scan) { super(scan, 4); configure(rear, sides, output, mode, formula, estimates); }
         public String id() { return "comparator"; }
 
@@ -379,7 +433,7 @@ public final class Visuals {
                 result.add("O:" + prefix + number(data.output()));
             }
             if (result.length() > 0) p.label(pos, y, row++, result.toString(), 0xffdf78);
-            if (formula.get()) p.label(pos, y, row, data.subtract()
+            if (formula.get() && !VisualDisplay.smartTarget(pos)) p.label(pos, y, row, data.subtract()
                     ? "max(A-max(L,R),0)" : "A>=max(L,R)?A:0", 0xaaffaa);
             return true;
         }

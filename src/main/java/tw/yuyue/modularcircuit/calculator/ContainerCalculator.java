@@ -10,6 +10,12 @@ import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.gui.CompactScreen;
 
 public final class ContainerCalculator implements ScreenProvider {
+    private final SignalEncoder encoder;
+    public ContainerCalculator() { this(new SignalEncoder()); }
+    public ContainerCalculator(SignalEncoder encoder) { this.encoder=encoder; }
+
+    Screen encode(Screen parent,int power) { return encoder.fromSignal(parent,power); }
+
     static final List<String> TYPES = List.of("chest","double","hopper","dropper","pot","furnace","custom");
     static final int[] SLOTS = {27,54,5,9,1,3};
     private static final int[] CAPS = {64,16,1};
@@ -56,7 +62,7 @@ public final class ContainerCalculator implements ScreenProvider {
         private String custom="27";
         private int slots;
         private Result result;
-        private ButtonWidget apply, copy;
+        private ButtonWidget apply, copy, send;
         ContainerScreen(Screen parent) { super(parent,"container_calculator"); }
 
         @Override protected void init() {
@@ -75,8 +81,9 @@ public final class ContainerCalculator implements ScreenProvider {
             button(64,103,20,Text.literal("-"),()->{target=(target+15)%16;clearAndInit();});
             button(113,103,20,Text.literal("+"),()->{target=(target+1)%16;clearAndInit();});
             button(139,103,span-139,t("vary",CAPS[index]),()->{index=(index+1)%3;clearAndInit();});
-            apply=button(0,154,span/2-2,t("apply_min"),()->{counts[index]=""+result.min;clearAndInit();});
-            copy=button(span/2+2,154,span/2-2,t("copy"),()->client.keyboard.setClipboard(
+            apply=button(0,154,span-150,t("apply_min"),()->{counts[index]=""+result.min;clearAndInit();});
+            send=button(span-147,154,91,t("to_encoder"),()->client.setScreen(encode(this,result.power)));
+            copy=button(span-53,154,53,t("copy"),()->client.keyboard.setClipboard(
                     t("target").getString()+" "+target+" / "+t("vary",CAPS[index]).getString()+" / "+range()));
             update();
         }
@@ -95,6 +102,7 @@ public final class ContainerCalculator implements ScreenProvider {
                     result=calculate(slots,values,index,target);
                 }
             } catch (IllegalArgumentException ignored) { }
+            send.active=result!=null && result.power>=0;
             apply.active=copy.active=result!=null && result.min>=0;
         }
 

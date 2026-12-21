@@ -12,16 +12,19 @@ final class Features {
         Visuals.register(registrar);
         registrar.register(commands);
         registrar.register(new GeneralCalculator());
-        registrar.register(new TimingCalculator());
-        registrar.register(new ContainerCalculator());
-        registrar.register(new SignalEncoder());
-        registrar.register(new ComparatorChain());
+        var timing = new TimingCalculator();
+        var chain = new ComparatorChain();
+        var encoder = new SignalEncoder(chain);
+        registrar.register(timing);
+        registrar.register(new ContainerCalculator(encoder));
+        registrar.register(encoder);
+        registrar.register(chain);
         var wheel = new CommandWheel(commands);
         commands.setWheelSlots(wheel::slots);
         registrar.register(wheel);
         LogicTools.register(registrar);
         tw.yuyue.modularcircuit.visual.CircuitViews.register(registrar);
         tw.yuyue.modularcircuit.sequence.Sequences.register(registrar);
-        registrar.register(new tw.yuyue.modularcircuit.visual.Scope());
+        registrar.register(new tw.yuyue.modularcircuit.visual.Scope(timing));
     }
 }

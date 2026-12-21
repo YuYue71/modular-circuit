@@ -26,11 +26,13 @@ final class Painter implements AutoCloseable {
     private final boolean xray;
     private record Label(Matrix4f matrix, float x, float y, String text, int color) {}
     private final ArrayList<Label> labels = new ArrayList<>();
-    private final int alpha, backgroundAlpha;
+    private int alpha;
+    private final int backgroundAlpha;
     private final ShaderProgram shader = RenderSystem.getShader();
     private final boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
     private final boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
     private boolean shapes;
+    String layer = "";
 
     Painter(WorldRenderContext context, boolean xray, int opacity, int background) {
         camera = context.camera();
@@ -76,17 +78,23 @@ final class Painter implements AutoCloseable {
         }
         m.rotate(camera.getRotation()).rotateY(2 * HALF_PI)
                 .translate(0, line * .194f, 0);
-        write(m, .016f, text, rgb);
+        if (VisualDisplay.full()) write(m, .016f, text, rgb);
+        else VisualDisplay.collect(pos,m,.016f,text,rgb,alpha,backgroundAlpha,xray,layer);
     }
 
     void entityLabel(Vec3d anchor, int row, String text, int rgb) {
         var eye=camera.getPos();
         var m=new Matrix4f(view).translate((float)(anchor.x-eye.x),(float)(anchor.y-eye.y),(float)(anchor.z-eye.z))
                 .rotate(camera.getRotation()).rotateY(2*HALF_PI).translate(0,row*.215f,0);
+        // Entity labels stay on their interpolated anchors, independent of block HUD placement.
         write(m,.018f,text,rgb);
     }
 
     private void write(Matrix4f m, float scale, String text, int rgb) {
+        write(m,scale,text,rgb,alpha,backgroundAlpha);
+    }
+
+    void write(Matrix4f m,float scale,String text,int rgb,int opacity,int backgroundAlpha) {
         m.scale(scale, -scale, -scale);
         float x = -font.getWidth(text) / 2f, y = -font.fontHeight / 2f;
         // Vanilla submits the backdrop after glyphs, which darkens them without depth testing.
@@ -94,10 +102,21 @@ final class Painter implements AutoCloseable {
             float l = x - 1, r = 1 - x, t = y - 1, b = 1 - y;
             coloredQuad(m, l, t, l, b, r, b, r, t, backgroundAlpha << 24);
         }
-        labels.add(new Label(m, x, y, text, color(rgb)));
+        labels.add(new Label(m, x, y, text, (opacity<<24)|(rgb&0xffffff)));
+    }
+
+    void shape(BlockPos pos,Direction direction,int rgb,int opacity) {
+        alpha=opacity;
+        if (direction==null) box(pos,rgb);
+        else arrow(pos,direction,rgb);
     }
 
     void box(BlockPos pos, int rgb) {
+        // Range is applied to the source block. A preview can extend beyond it.
+        if (xray && !VisualDisplay.allowXray(pos)) {
+            VisualDisplay.depthShape(pos,null,rgb,alpha);
+            return;
+        }
         for (Direction side : SIDES) {
             Matrix4f m = plane(pos, side, .503f);
             for (int i = 0; i < 4; i++) {
@@ -109,6 +128,10 @@ final class Painter implements AutoCloseable {
 
     // Put an inward arrow on each parallel surface so a solid receiving block cannot hide its source.
     void arrow(BlockPos target, Direction towardSource, int rgb) {
+        if (xray && !VisualDisplay.allowXray(target)) {
+            VisualDisplay.depthShape(target,towardSource,rgb,alpha);
+            return;
+        }
         for (Direction side : SIDES) {
             if (side.getAxis() == towardSource.getAxis()) continue;
             Matrix4f m = plane(target, side, .506f);

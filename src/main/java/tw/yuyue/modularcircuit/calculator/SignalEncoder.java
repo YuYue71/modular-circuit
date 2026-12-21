@@ -9,6 +9,21 @@ import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.gui.CompactScreen;
 
 public final class SignalEncoder implements ScreenProvider {
+    private final ComparatorChain chain;
+    public SignalEncoder() { this(new ComparatorChain()); }
+    public SignalEncoder(ComparatorChain chain) { this.chain=chain; }
+
+    Screen fromSignal(Screen parent,int power) {
+        var editor=new EncoderScreen(parent);
+        // A narrow preset must not truncate an extended signal or allocate a huge one-hot string.
+        if (editor.bitCount!=0 && power>=(1L<<editor.bitCount)) {
+            editor.widthText="0";
+            editor.bitCount=0;
+        }
+        editor.input=SignalCode.encode(editor.mode,power,editor.bitCount);
+        return editor;
+    }
+
     private static final List<String> MODES=List.of("dec","bin","hex","bcd","gray","hot","lanes");
     private final Setting<String> source=Setting.choice("source","dec",MODES.toArray(String[]::new));
     private final Setting<Boolean> groups=Setting.bool("groups",true);
@@ -23,6 +38,7 @@ public final class SignalEncoder implements ScreenProvider {
         private int bitCount=bits.get();
         private final String[] words=new String[MODES.size()];
         private int level;
+        private ButtonWidget send;
         private final List<ButtonWidget> copies=new ArrayList<>();
         EncoderScreen(Screen parent) { super(parent,"signal_encoder"); }
 
@@ -38,6 +54,7 @@ public final class SignalEncoder implements ScreenProvider {
             bitCount=widthText.matches("[0-9]{1,2}")?Integer.parseInt(widthText):-1;
             if (bitCount>31) bitCount=-1;
             level=SignalCode.decode(mode,input,bitCount);
+            send.active=level>=0;
             for (int i=0;i<copies.size();i++) {
                 String key=MODES.get(i);
                 String raw=level<0?"":SignalCode.encode(key,level,bitCount);
@@ -52,6 +69,7 @@ public final class SignalEncoder implements ScreenProvider {
         @Override protected void init() {
             layout(400,180);
             copies.clear();
+            send=button(span-202,2,83,t("to_chain"),()->client.setScreen(chain.fromSignal(this,level)));
             button(span-56,2,56,Text.translatable("mc.gui.back"),this::close);
             button(span-116,2,56,Text.translatable("mc.gui.reset"),()->client.setScreen(createScreen(parent)));
             setInitialFocus(field(75,23,span-166,180,input,label(mode),this::update));

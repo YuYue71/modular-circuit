@@ -12,13 +12,15 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 
 public final class CommandWheel implements ActionFeature {
     private final CommandKeys commands;
-    private final Setting<String> count = choice("slots", "8", "4", "6", "8", "12", "16");
+    private final Setting<String> count = choice("slots", "12", "4", "6", "8", "12", "16");
     private final Setting<Integer> size = integer("size",100,50,150),
-            opacity = integer("opacity",70,0,100), center = integer("center",20,10,45);
+            opacity = integer("opacity",60,0,100), center = integer("center",20,10,45);
     private final Setting<Boolean> names = bool("names",true), preview = bool("preview",true),
             sound = bool("sound",false), scroll = bool("scroll",true);
 
     public CommandWheel(CommandKeys commands) { this.commands = commands; }
+    public String parentId() { return "command_keys"; }
+    public boolean listed() { return false; }
     public String id() { return "command_wheel"; }
     public String category() { return "features"; }
     public boolean requiresWorld() { return true; }
@@ -32,7 +34,7 @@ public final class CommandWheel implements ActionFeature {
         var client = MinecraftClient.getInstance();
         if (client.currentScreen != null || client.world == null || client.player == null || !client.isWindowFocused()) return;
         if (!commands.ready()) {
-            client.player.sendMessage(Text.translatable("mc.wheel.disabled"), true);
+            client.player.sendMessage(Text.translatable(commands.invalid()?"mc.ui.save_error":"mc.wheel.disabled"), true);
             return;
         }
         var options = new CommandWheelScreen.Options(slots(),size.get(),opacity.get(),center.get(),

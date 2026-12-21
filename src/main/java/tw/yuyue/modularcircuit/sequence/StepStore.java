@@ -12,11 +12,12 @@ import net.minecraft.util.math.Direction;
 import static java.nio.file.StandardOpenOption.*;
 import static tw.yuyue.modularcircuit.sequence.Sequences.*;
 
-/** Client-thread tape. Only the recording tail and one playback page stay resident. */
+/** Single-owner tape. Export borrows exclusive access until client-thread completion. Only the recording tail and one playback page stay resident. */
 final class StepStore extends AbstractList<Step> {
     private static final int PAGE=2048;
     private Step[] tail=new Step[PAGE], cache;
-    private int cached=-1, pages, count;
+    private int cached=-1, pages, count, legacy;
+    boolean hasLegacy() { return legacy!=0; }
     private long[] offsets=new long[16];
     private FileChannel data;
 
@@ -32,6 +33,7 @@ final class StepStore extends AbstractList<Step> {
         if (count==Integer.MAX_VALUE) throw new IllegalStateException("Tape full");
         if (count-pages*PAGE==PAGE) spill();
         tail[count%PAGE]=step;
+        if (step.fingerprint().isEmpty()) legacy++;
         count++;
         modCount++;
         return true;
@@ -48,6 +50,7 @@ final class StepStore extends AbstractList<Step> {
             pages--;
         }
         tail[i%PAGE]=null;
+        if (old.fingerprint().isEmpty()) legacy--;
         count--;
         modCount++;
         return old;
@@ -61,7 +64,7 @@ final class StepStore extends AbstractList<Step> {
         data=null;
         cache=null;
         cached=-1;
-        pages=count=0;
+        pages=count=legacy=0;
         offsets=new long[16];
         Arrays.fill(tail,null);
         modCount++;
@@ -89,6 +92,7 @@ final class StepStore extends AbstractList<Step> {
                 out.writeBoolean(s.sneak());
                 out.writeDouble(s.px());out.writeDouble(s.py());out.writeDouble(s.pz());
                 out.writeInt(s.slot());out.writeBoolean(s.jump());out.writeBoolean(s.sprint());out.writeBoolean(s.flying());
+                out.writeUTF(s.fingerprint());
             }
             out.writeInt((int)checksum.getValue());
             var buffer=ByteBuffer.wrap(bytes.toByteArray());
@@ -118,7 +122,7 @@ final class StepStore extends AbstractList<Step> {
                 result[i]=new Step(in.readInt(),Kind.valueOf(in.readUTF()),in.readInt(),in.readInt(),in.readInt(),
                     Direction.valueOf(in.readUTF()),in.readDouble(),in.readDouble(),in.readDouble(),
                     in.readFloat(),in.readFloat(),Hand.valueOf(in.readUTF()),in.readUTF(),in.readUTF(),in.readBoolean(),
-                    in.readDouble(),in.readDouble(),in.readDouble(),in.readInt(),in.readBoolean(),in.readBoolean(),in.readBoolean());
+                    in.readDouble(),in.readDouble(),in.readDouble(),in.readInt(),in.readBoolean(),in.readBoolean(),in.readBoolean(),in.readUTF());
             }
             cache=result;
             cached=index;

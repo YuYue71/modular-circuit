@@ -16,6 +16,14 @@ public final class TimingCalculator implements ScreenProvider {
     public List<Setting<?>> settings() { return List.of(rate,initial); }
     public Screen createScreen(Screen parent) { return new Timing(parent); }
 
+    public Screen fromScope(Screen parent, double periodGt, double highGt) {
+        var timing = new Timing(parent);
+        timing.unit = timing.pulseUnit = "GT";
+        timing.value = fmt(periodGt);
+        timing.pulse = fmt(highGt);
+        return timing;
+    }
+
     record Cycle(double ticks, double seconds, double hz, double high, double low, double duty) {}
 
     static Cycle calculate(double tps, double value, String unit, double pulse, String pulseUnit) {

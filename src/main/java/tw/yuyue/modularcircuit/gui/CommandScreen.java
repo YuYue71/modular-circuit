@@ -128,7 +128,7 @@ public final class CommandScreen extends CompactScreen {
             button(half+4, 155, half, t("cancel"), this::close);
             return;
         }
-        rows = (h-69)/21;
+        rows = Math.max(1,(h-69)/21);
         int last = Math.max(0,(model.entries().size()-1)/rows);
         page = Math.min(last, page);
         for (int n=0; n<rows && page*rows+n<model.entries().size(); n++) {
@@ -152,7 +152,9 @@ public final class CommandScreen extends CompactScreen {
         super.renderBackground(ctx,x,y,delta);
         if (!editing) {
             int h=Math.min(height,292);
-            line(ctx,0,24,span,t(model.invalid() || !failure.isBlank() ? "save_error" : "storage").getString(),DIM);
+            boolean failed=model.invalid() || !failure.isBlank();
+            Text status=failed?t("save_error"):model.ready()?t("storage"):Text.translatable("mc.wheel.disabled");
+            line(ctx,0,24,span,status.getString(),failed?RED:model.ready()?DIM:GOLD);
             line(ctx,span/2-16,h-18,35,""+(page+1),GOLD);
             for(int n=0; n<rows && page*rows+n<model.entries().size();n++) {
                 int i=page*rows+n;

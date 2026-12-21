@@ -20,7 +20,7 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
 
 - **功能管理**. 依名稱, 說明或 ID 搜尋, 依分類瀏覽, 或只看已修改的項目.
 - **視覺**. 各項疊加顯示預設關閉. 在齒輪中調整顯示方式, 按 F1 可暫時隱藏. 每項的文字背景不透明度可獨立設定為 0-100%, 0 會隱藏底色並保留文字.
-  - **實體 ID 顯示**. 顯示已載入的實體, 可只看掉落物. `#1001 G1 x3` 代表遊戲執行期 ID 1001, 四分組 1, 堆疊 3 件. G0-G3 為 ID 除以 4 的餘數, 可單獨篩選. 齒輪可開啟近靜止掉落物的移動相位 P = (實體年齡 + ID) % 4, P0 符合該項週期判斷. 單人使用最近伺服器快照, 多人 ~P 依本地年齡估算. ID 可跳號, 重新載入可能改變. 不代表合併或漏斗吸取順序.
+  - **實體 ID 顯示**. 實體標籤固定於頭頂, 半徑獨立設定. 自身 ID 在第一人稱顯示於左上角, 第三人稱顯示於頭頂. 顯示已載入的實體, 可只看掉落物. `#1001 G1 x3` 代表遊戲執行期 ID 1001, 四分組 1, 堆疊 3 件. G0-G3 為 ID 除以 4 的餘數, 可單獨篩選. 齒輪可開啟近靜止掉落物的移動相位 P = (實體年齡 + ID) % 4, P0 符合該項週期判斷. 單人使用最近伺服器快照, 多人 ~P 依本地年齡估算. ID 可跳號, 重新載入可能改變. 不代表合併或漏斗吸取順序.
   - 朝向貼在準星所指方塊的四個側面. 元件延遲顯示標稱 GT 與 RT, 脈寬和冷卻另有標記.
   - 訊號強度可切換進位制. I 表示輸入, O 表示輸出, C 表示比較器可讀值. 例如 `~I 12` 是推估輸入 12. `~` 表示推估, `?` 表示客戶端資料不足.
   - 供電外框以紅色表示強充能, 黃色表示弱充能, 綠色表示機構輸入. 箭頭指向接收端.
@@ -173,7 +173,7 @@ The project is actively maintained. Plans include tools for analog circuits, dig
 - **Language support**. The interface follows Minecraft's language setting. Traditional Chinese, Simplified Chinese and English are available, with English fallback for missing translations.
 - **Source API**. Register toggle, hold and one-shot tools that share the same settings, hotkeys and menu.
 
-**Entity IDs**. In Visuals, show loaded entities or filter to drops. `#1001 G1 x3` means runtime ID 1001, group 1 and a stack of three. G = ID mod 4. Enable movement phase P = (entity age + ID) mod 4 to inspect the periodic movement check for nearly stationary drops. Singleplayer uses a server snapshot. Multiplayer ~P estimates from local age. IDs can skip or change on reload. Neither value establishes merge or hopper order.
+**Entity IDs**. Labels stay above entities with an independent radius. Your ID appears at the top left in first person and overhead in third person. In Visuals, show loaded entities or filter to drops. `#1001 G1 x3` means runtime ID 1001, group 1 and a stack of three. G = ID mod 4. Enable movement phase P = (entity age + ID) mod 4 to inspect the periodic movement check for nearly stationary drops. Singleplayer uses a server snapshot. Multiplayer ~P estimates from local age. IDs can skip or change on reload. Neither value establishes merge or hopper order.
 
 ### Installation and updates
 
@@ -202,14 +202,27 @@ Click **!** next to a gear for an overview, instructions and the current shortcu
 
 Click the mode beside a binding in the feature list or key settings. Toggle persists a preference. Hold and Suspend temporarily enable or disable a feature. Press and Release fire once. Double requires two presses within 300 ms. Each feature lists its supported modes. A held tool closes on release. A toggled tool closes when you press the shortcut again. Use a modifier to avoid closing tools while typing.
 
+**Overlay mode**
+
+All toggles start off on a fresh install. **Visuals > Overlay mode** and its shortcut turn shared controls on and off. When on, the shared range takes over target-only and radius settings for nearby blocks. Turning it off restores each layer's preferences.
+
+- **Information mode**. Smart focus prioritizes measured ticks and removes redundant readings. Custom lets you select target fields. Only enabled layers supply information.
+- **Block information position**. Choose above the hotbar, right panel or on the block. Switching position preserves the selected fields.
+- **Block overlay range**. Choose Nearby, Target only or Nearby (compact). Nearby block scans are capped at 32 blocks. Target only keeps pins.
+- **Content and hotbar rows**. Move fields with the arrows. Row 1 is above row 2. Auto uses space left by fixed rows. Fixed items stay on their row and overflow is marked with dots. Reset layout restores the original order and automatic rows without changing selections.
+
+Use the gear to set near and simplified ranges (4 and 12 blocks by default) and bind hold-to-expand, hold-to-hide and pin. Aim at a block to toggle a pin or aim at air to clear all 16 pins. Pins clear on world changes or master shutdown. Search accepts setting names. Signal path groups settings by path, update timing and display.
+
+Send container output to the encoder and then to the comparator chain. Once the scope measures a period, use **T >** to send it to the timing calculator.
+
 **Use the command wheel**
 
-1. Enable **Features > Command shortcuts** and assign a key to **Command wheel**. It starts unbound.
-2. Click **Edit** on the wheel row. Enter a page name and cycle the slot. Slot 1 is at the top and numbering runs clockwise. Each entry can have a direct shortcut, a wheel slot or both. Direct commands support Press, Release and Double without automatic repeats.
+1. Enable **Features > Command shortcuts and wheel** and use the gear to assign a key to **Command wheel**. It starts unbound.
+2. Click **Open** next to **Commands and wheel slots**. Enter a page name and cycle the slot. Slot 1 is at the top and numbering runs clockwise. Each entry can have a direct shortcut, a wheel slot or both. Direct commands support Press, Release and Double without automatic repeats.
 3. Hold the wheel key, move the mouse and release to select. In Toggle mode click or press the key again. Scroll or use the left and right arrows to change pages. Release at the center, right-click or press Esc to cancel. Scope and confirmation settings still apply.
 4. Use the gear for 4, 6, 8, 12 or 16 slots, size, background, cancel radius, names, preview, sounds and scrolling. Reducing the slot count hides higher slots without deleting assignments. Move a placed command onto another and confirm to swap them.
 
-Enable **Features > Command shortcuts**, open the gear and choose **Add**. Enter a name and command such as `/time query daytime`. Click **Unbound**, press a combination and release it. Save and return to the game. The shortcut in the main feature row toggles the entire group.
+Enable **Features > Command shortcuts and wheel**, use the gear to open the command editor and choose **Add**. Enter a name and command such as `/time query daytime`. Click **Unbound**, press a combination and release it. Save and return to the game. The shortcut in the main feature row toggles the entire group.
 
 New entries default to the current world or server and require confirmation. You can select all singleplayer worlds or any location, and change confirmation per entry. Commands missing from the server command list still prompt. Server permissions apply. Conflict detection covers this mod's bindings. Commands are stored in plain text in `config/modular_circuit/commands.json` and its backup. Avoid passwords. Resetting the switch preserves entries. Delete them individually in the gear editor.
 
@@ -232,14 +245,14 @@ New entries default to the current world or server and require confirmation. You
 
 #### Check Boolean logic
 
-Choose 2-4 inputs in the truth table or Karnaugh map tool. Apply `A&B | A&!B` to get `A`. Use parentheses, NOT `!`, AND `&`, XOR `^` and OR `|`. Click cells to cycle through 0, 1 and X (don't care). Auto grouping shows a minimum sum of products. For manual grouping, select cells and add a group. Edge wrapping is allowed. Cover at least one 1 and no zeros in each group. Changing the number of inputs clears the table.
+Choose 2-4 inputs in either view of **Logic minimizer**. Apply `A&B | A&!B` to get `A`. Use parentheses, NOT `!`, AND `&`, XOR `^` and OR `|`. Click cells to cycle through 0, 1 and X (don't care). Auto grouping shows a minimum sum of products. For manual grouping, select cells and add a group. Edge wrapping is allowed. Cover at least one 1 and no zeros in each group. Changing the number of inputs clears the table.
 
 #### Record and replay
 
 1. Open **Features > Action sequence**. Choose Record or Append. Reopen the same panel to stop recording or pause playback. Assign a single shortcut if desired. A use or placement records intent and may be rejected by the server.
 2. Review the steps and choose step, once or loop, speed and absolute or relative positions. Relative mode translates positions by the change in player block coordinates. Test in a disposable world. Playback can use items and change or destroy blocks. Respect server rules and import only trusted files.
-3. Start near the recorded location. Recorded flight segments can enable flight if the server allows it. Missing permission pauses playback. Pausing keeps you airborne. Movement and automatic hotbar selection default to on. Playback follows waypoints using regular movement inputs. It prefers the recorded slot and falls back to a matching item ID in the hotbar. Check enchantments and item data yourself. Offhand and inventory items are not swapped. Move manually to pause. Old recordings have no movement data. Waypoints count toward the recording limit. Terrain and physics affect jumps and flight. A mismatch pauses playback. Breaking requires creative mode or an instantly breakable block. At most one action runs per client tick. Reopen the panel to pause or disable the master switch to stop.
-4. Set the recording limit from 1 to 2147483647 (default 2048). Long recordings use temporary disk space. Capacity and processing time depend on the device. Export to a new name under `config/modular_circuit/sequences/` before quitting. Import replaces the buffer without starting playback.
+3. Start near the recorded location. Recorded flight segments can enable flight if the server allows it. Missing permission pauses playback. Pausing keeps you airborne. Movement and automatic hotbar selection default to on. Playback follows waypoints using regular movement inputs. It prefers the recorded slot and falls back to a matching item in the hotbar. New recordings match the ID and item data including enchantments and durability by default. Older steps match only IDs. Offhand and inventory items are not swapped. Move manually to pause. The earliest recordings have no movement data. Waypoints count toward the recording limit. Terrain and physics affect jumps and flight. A mismatch pauses playback. Breaking requires creative mode or an instantly breakable block. At most one action runs per client tick. Reopen the panel to pause or disable the master switch to stop.
+4. Set the recording limit from 1 to 2147483647 (default 2048). Long recordings use temporary disk space. Capacity and processing time depend on the device. Export to a new name under `config/modular_circuit/sequences/` before quitting. Transfers run in the background and can be cancelled. Wait for completion before quitting. Import replaces the buffer without starting playback.
 5. Unsynced targets or items get up to three preflight retries. Playback waits for vanilla responses and observable state changes. This may extend intervals. Sent actions are never automatically repeated. Check the world before resuming after a timeout or uncertain result. Disconnect cancels playback.
 
 #### Scope and logic analyzer
@@ -250,7 +263,7 @@ The scope holds 4096 client ticks. Set the channel, threshold and edge to freeze
 
 #### Reading component timing
 
-Open the gear under **Visuals > Component timing** to choose GT, RT or both. One RT equals two GT. Pistons show the whole action by default. Enable **Piston movement and finish** for a breakdown. Counting starts with the first movement update, which can occur in the trigger tick. Short pulses can interrupt the action.
+Open the gear under **Visuals > Component timing** to choose GT, RT or both. One RT equals two GT. Pistons show total and stage timings by default. Counting starts with the first movement update, which can occur in the trigger tick. Short pulses can interrupt the action.
 
 Pulse indicates signal duration, check indicates a sampling interval and cooldown indicates a wait before the next operation. For example, a hopper starts its cooldown after a successful transfer. Labels describe normal operation and cannot predict the next server update.
 

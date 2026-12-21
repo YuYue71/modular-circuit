@@ -18,14 +18,38 @@ public final class LogicTools {
     private LogicTools() {}
 
     public static void register(FeatureRegistrar r) {
-        r.register(new Tool(false));
-        r.register(new Tool(true));
+        var hub=new Hub(r instanceof tw.yuyue.modularcircuit.core.FeatureManager manager
+                ? manager::changed : () -> {});
+        r.register(hub);
+        r.register(hub.table);
+        r.register(hub.map);
     }
 
+    private static final class Hub implements ScreenProvider {
+        private final Tool table=new Tool(this,false), map=new Tool(this,true);
+        private final Setting<Boolean> lastMap=Setting.bool("map",false);
+        private final Runnable changed;
+        Hub(Runnable changed) { this.changed=changed; }
+        public String id() { return "logic_tools"; }
+        public String category() { return "tools"; }
+        public List<Setting<?>> settings() { return List.of(lastMap); }
+        public Screen createScreen(Screen parent) { return view(lastMap.get()).createScreen(parent); }
+        Tool view(boolean showMap) { return showMap?map:table; }
+        void remember(boolean showMap) {
+            if (lastMap.get()==showMap) return;
+            lastMap.parse(Boolean.toString(showMap));
+            changed.run();
+        }
+    }
+
+    // Keep both legacy IDs as direct shortcuts with independent input counts.
     private static final class Tool implements ScreenProvider {
+        private final Hub hub;
         private final boolean map;
         private final Setting<String> inputs=Setting.choice("inputs","4","2","3","4");
-        Tool(boolean map) { this.map=map; }
+        Tool(Hub hub,boolean map) { this.hub=hub; this.map=map; }
+        public String parentId() { return "logic_tools"; }
+        public boolean listed() { return false; }
         public String id() { return map?"karnaugh_map":"truth_table"; }
         public String category() { return "tools"; }
         public List<Setting<?>> settings() { return List.of(inputs); }
@@ -41,7 +65,8 @@ public final class LogicTools {
         private List<Integer> optimum=List.of();
 
         Editor(Screen parent,Tool tool) {
-            super(parent,tool.id());
+            super(parent,tool.hub.id());
+            tool.hub.remember(tool.map);
             this.tool=tool;
             n=Integer.parseInt(tool.inputs.get());
             map=tool.map;
@@ -130,7 +155,7 @@ public final class LogicTools {
                 n=n==4?2:n+1;
                 formula="";ones=dc=0;recalculate();
             }).setTooltip(Tooltip.of(t("logic_count")));
-            button(span-110,2,54,Text.translatable("mc.gui.reset"),()->client.setScreen(tool.createScreen(parent)));
+            button(span-110,2,54,Text.translatable("mc.gui.reset"),()->client.setScreen(tool.hub.view(map).createScreen(parent)));
             button(span-53,2,53,Text.translatable("mc.gui.back"),this::close);
             var input=field(0,23,span-110,256,formula,Text.literal("A&B | A&!B"),s->{
                 formula=s;
@@ -153,7 +178,7 @@ public final class LogicTools {
                 cell(start+c*width,74+r*20,width-2,index);
             }
             button(x,57,100,t(map?"logic_show_table":"logic_show_map"),()->{
-                map=!map;grouping=false;selected=0;error="";clearAndInit();
+                map=!map;tool.hub.remember(map);grouping=false;selected=0;error="";clearAndInit();
             });
             button(x,77,100,t(grouping?"logic_edit":"logic_select"),()->{
                 grouping=!grouping;selected=0;focus=-1;error="";clearAndInit();

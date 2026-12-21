@@ -8,8 +8,6 @@ import net.minecraft.block.piston.PistonHandler;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import tw.yuyue.modularcircuit.api.*;
@@ -21,8 +19,8 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
     private static final int YELLOW = 0xffd64a, PURPLE = 0xcd8aff;
     private final Setting<Boolean> moved = bool("moved", true), linked = bool("linked", true),
             destinations = bool("destinations", true), broken = bool("broken", true),
-            blocked = bool("blocked", true), summary = bool("summary", true), xray = bool("xray", false);
-    private final Setting<Integer> opacity = integer("opacity", 95, 10, 100),
+            blocked = bool("blocked", true), summary = bool("summary", true), xray = bool("xray", true);
+    private final Setting<Integer> opacity = integer("opacity", 60, 10, 100),
                 background = integer("background", 47, 0, 100);
     private final List<Setting<?>> settings = List.of(moved, linked, destinations, broken,
             blocked, summary, opacity, xray, background);
@@ -38,10 +36,10 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
 
     public void renderWorld(WorldRenderContext ctx) {
         var client = MinecraftClient.getInstance();
-        if (client.options.hudHidden || !(client.crosshairTarget instanceof BlockHitResult hit)
-                || hit.getType() != HitResult.Type.BLOCK) return;
+        BlockPos base=VisualDisplay.trackedTarget();
+        if (client.options.hudHidden || base==null) return;
         var world = ctx.world();
-        BlockPos base = hit.getBlockPos();
+        BlockPos anchor = base;
         BlockState state = world.getBlockState(base);
         if (state.isOf(Blocks.PISTON_HEAD)) {
             base = base.offset(state.get(PistonHeadBlock.FACING).getOpposite());
@@ -51,10 +49,11 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
         var plan = new Plan(world, base, state);
         plan.calculate(state.isOf(Blocks.STICKY_PISTON));
         try (var p = new Painter(ctx, xray.get(), opacity.get(), background.get())) {
+            p.layer="piston_preview";
             String label = tr(plan.extend ? "extend" : "retract");
             if (plan.problem != null) {
                 if (blocked.get()) p.box(plan.obstacle, RED);
-                if (summary.get()) p.label(base, 1.14, 5, label + " " + plan.problem, RED);
+                if (summary.get()) p.label(anchor, 1.14, 5, label + " " + plan.problem, RED);
                 return;
             }
             for (var pos : plan.blocks) {
@@ -73,7 +72,7 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
             if (broken.get()) for (var pos : plan.destroy) p.box(pos, YELLOW);
             label += " " + plan.blocks.size() + "/" + LIMIT;
             if (!plan.destroy.isEmpty()) label += " " + tr("destroy", plan.destroy.size());
-            if (summary.get()) p.label(base, 1.14, 5, label, plan.destroy.isEmpty() ? GREEN : YELLOW);
+            if (summary.get()) p.label(anchor, 1.14, 5, label, plan.destroy.isEmpty() ? GREEN : YELLOW);
         }
     }
 

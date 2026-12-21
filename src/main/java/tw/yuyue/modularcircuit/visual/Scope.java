@@ -11,8 +11,11 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.gui.CompactScreen;
+import tw.yuyue.modularcircuit.calculator.TimingCalculator;
 
 public final class Scope implements ScreenProvider {
+    private final TimingCalculator timing;
+    public Scope(TimingCalculator timing) { this.timing=timing; }
     private static final int[] COLORS={0x55e8e2,0xffc26d,0xc196ff,0x82ea77};
     private static final int LIMIT=4096;
     private static final BlockPos[] probes=new BlockPos[4];
@@ -79,7 +82,8 @@ public final class Scope implements ScreenProvider {
     }
 
     private static String value(long n) { return n<0?"-":Long.toString(n); }
-    private static String metrics(Frame[] frames,int ch,int end) {
+    private record Measurement(int period,int pulse,String label) {}
+    private static Measurement metrics(Frame[] frames,int ch,int end) {
         int rise=-1,period=-1,pulse=-1,other=-1,otherChannel=(ch+1)%4;
         for (int k=1;k<end;k++) {
             var a=frames[k-1].levels;
@@ -94,7 +98,7 @@ public final class Scope implements ScreenProvider {
             if (edge(a[otherChannel],b[otherChannel],1,threshold)) other=k;
         }
         String delta=rise<0 || other<0?"-":""+(other-rise);
-        return "T "+value(period)+"   W "+value(pulse)+"   C"+(otherChannel+1)+"-C"+(ch+1)+" "+delta+" GT";
+        return new Measurement(period,pulse,"T "+value(period)+"   W "+value(pulse)+"   C"+(otherChannel+1)+"-C"+(ch+1)+" "+delta+" GT");
     }
 
     private static Path export() throws java.io.IOException {
@@ -164,21 +168,48 @@ public final class Scope implements ScreenProvider {
             button(105,155,22,Text.literal("<"),()->{offset=Math.min(Math.max(0,history.size()-window),offset+window/2);message="";});
             button(129,155,22,Text.literal(">"),()->{offset=Math.max(0,offset-window/2);message="";});
             button(153,155,54,Text.literal(window+" GT"),()->{window=window>=512?16:Math.min(512,window*2);offset=0;clearAndInit();});
-            button(span-68,155,68,t("scope_latest"),()->{offset=0;message="";});
+            send=button(211,155,Math.max(26,Math.min(68,span-281)),Text.literal("T >"),()->{
+                if (reading!=null && reading.period>0)
+                    client.setScreen(timing.fromScope(this,reading.period,Math.max(0,reading.pulse)));
+            });
+            send.setTooltip(Tooltip.of(Text.translatable("mc.gui.to_timing")));
+            refreshSnapshot();
+            updateMeasurement(snapshot,snapshot.length-1-Math.min(offset,Math.max(0,snapshot.length-window)));
+            button(Math.max(239,span-68),155,Math.min(68,span-239),t("scope_latest"),()->{offset=0;message="";});
             lastRunning=running;lastEmpty=history.isEmpty();
         }
         private boolean lastRunning,lastEmpty;
+        private Measurement reading;
+        private Frame lastFrame,firstFrame;
+        private int previousChannel,previousThreshold;
+        private net.minecraft.client.gui.widget.ButtonWidget send;
         private Frame[] snapshot=new Frame[0];
         @Override public void tick() {
             if (running!=lastRunning || lastEmpty!=history.isEmpty()) clearAndInit();
         }
 
-        @Override public void renderBackground(DrawContext ctx,int mx,int my,float delta) {
-            super.renderBackground(ctx,mx,my,delta);
+        private void refreshSnapshot() {
             if (snapshot.length!=history.size() || snapshot.length>0 && snapshot[snapshot.length-1]!=history.peekLast())
                 snapshot=history.toArray(Frame[]::new);
+        }
+        private void updateMeasurement(Frame[] data,int cursor) {
+            if (cursor<0) { send.active=false;reading=null;lastFrame=null;return; }
+            if (lastFrame!=data[cursor] || previousThreshold!=threshold || previousChannel!=channel || firstFrame!=data[0]) {
+                reading=metrics(data,channel,cursor+1);
+                firstFrame=data[0];
+                lastFrame=data[cursor];
+                previousChannel=channel;
+                previousThreshold=threshold;
+            }
+            send.active=reading.period>0;
+        }
+
+        @Override public void renderBackground(DrawContext ctx,int mx,int my,float delta) {
+            super.renderBackground(ctx,mx,my,delta);
+            refreshSnapshot();
             var data=snapshot;
             if (data.length==0) {
+                send.active=false;
                 line(ctx,0,79,span,tr("setup"),GOLD);
                 line(ctx,0,99,span,tr("info"),DIM);
                 return;
@@ -206,8 +237,9 @@ public final class Scope implements ScreenProvider {
             }
             int marker=x0+(cursor-start)*w/window;
             ctx.fill(marker,top+62,marker+1,top+132,0xaaffffff);
-            line(ctx,0,138,span,message.isEmpty()?"#"+data[cursor].tick+"   "+metrics(data,channel,cursor+1):message,GOLD);
-            line(ctx,211,159,span-281,after>=0?"+"+after:""+data.length,DIM);
+            updateMeasurement(data,cursor);
+            line(ctx,0,138,span,message.isEmpty()?"#"+data[cursor].tick+"   "+reading.label:message,GOLD);
+            if (span>370) line(ctx,281,159,span-351,after>=0?"+"+after:""+data.length,DIM);
         }
     }
 }

@@ -15,7 +15,7 @@ final class OverstackScreen extends CompactScreen {
     private static final String[] LABELS={"normal_cap","actual_cap","total_items","target"};
     private int slots, cap, limit, count, target, min, max;
     private boolean valid;
-    private ButtonWidget apply, copy;
+    private ButtonWidget apply, copy, send;
 
     OverstackScreen(Screen parent,ContainerCalculator owner,int type,String normal) {
         super(parent,"container_calculator");
@@ -60,8 +60,10 @@ final class OverstackScreen extends CompactScreen {
         }
         if (type==ContainerCalculator.SLOTS.length)
             field(span-44,23,44,6,values[4],t("slots"),s->{values[4]=s;update();});
-        apply=button(0,155,span/2-2,t("apply_min"),()->{values[2]=""+min;clearAndInit();});
-        copy=button(span/2+2,155,span/2-2,t("copy"),()->client.keyboard.setClipboard(
+        apply=button(0,155,span-150,t("apply_min"),()->{values[2]=""+min;clearAndInit();});
+        send=button(span-147,155,91,t("to_encoder"),
+                ()->client.setScreen(owner.encode(this,output(slots,cap,limit,count))));
+        copy=button(span-53,155,53,t("copy"),()->client.keyboard.setClipboard(
                 slots+" / "+cap+" / "+limit+" -> "+target+" : "+plan()));
         update();
     }
@@ -85,6 +87,7 @@ final class OverstackScreen extends CompactScreen {
             max=lower(slots,cap,limit,target+1)-1;
             valid=true;
         } catch (IllegalArgumentException ignored) { }
+        send.active=valid && count<=slots*limit;
         apply.active=copy.active=valid && min<=max;
     }
 

@@ -1,3 +1,16 @@
+# 1.1.0
+
+- Keep entity IDs and their radius independent of block overlays. Preserve piston, QC and path geometry when targeting a block.
+
+- Separate overlay activation, target content, range and placement. Added smart and custom selection, field reordering and fixed hotbar rows.
+
+- Fit target details to the hotbar width with individual field switches and automatic spacing for vanilla status bars.
+- Added overlay modes, temporary visibility controls, block pins and prioritized label placement.
+- Shared visible block candidates, limited entity scans to the camera area and cached scope measurements.
+- Grouped path settings and added setting search. Unified command and logic controls while retaining direct shortcuts.
+- Added calculator handoffs, strict item matching and cancellable background sequence transfers.
+- Updated initial visual settings. Saved settings take precedence and feature toggles start off on fresh installations.
+
 # 1.0.1
 
 - Skip the extra topology pass for live paths when no integrated server is available.

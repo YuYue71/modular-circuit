@@ -72,13 +72,20 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         if (world==null || client.player==null) return;
         tags.clear();
         var camera=client.gameRenderer.getCamera();
-        double max=radius.get()*radius.get();
+        int range=radius.get();
+        double max=range*range;
         boolean items=filter.get().equals("items"), other=filter.get().equals("other");
         int selected=only.get().equals("all")?-1:only.get().charAt(1)-'0';
         var requests=new ArrayList<Integer>();
         if (!phase.get() || ++sampleAge>3) phases=Map.of();
-        for (var e:world.getEntities()) {
-            if (e.isRemoved() || e.squaredDistanceTo(camera.getPos())>max || e==client.player && !self.get()) continue;
+        // In third person the camera can be farther away than the selected radius.
+        if (self.get() && !items && camera.isThirdPerson()) {
+            String text="#"+client.player.getId();
+            if (names.get()) text+=" "+client.player.getType().getName().getString();
+            tags.add(new Tag(client.player,text,0x82efff));
+        }
+        for (var e:world.getOtherEntities(client.player, net.minecraft.util.math.Box.of(camera.getPos(), 2*range, 2*range, 2*range))) {
+            if (e.isRemoved() || e.squaredDistanceTo(camera.getPos())>max) continue;
             int id=e.getId();
             if (e instanceof ItemEntity drop) {
                 int g=Math.floorMod(id,4);

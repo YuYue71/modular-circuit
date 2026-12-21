@@ -15,11 +15,13 @@ final class SequenceScreen extends CompactScreen {
     private void confirm(String title,Runnable action) {
         var world=client.world;
         int token=generation;
+        Text note=seq(title.equals("warn")?"warning":"replace_note");
+        if (title.equals("warn") && idOnly()) note=note.copy().append(" ").append(seq("id_only"));
         client.setScreen(new ConfirmScreen(ok->{
             if (world==null || client.world!=world || token!=generation) {client.setScreen(null);return;}
             client.setScreen(this);
             if (ok) action.run();
-        },seq(title),seq(title.equals("warn")?"warning":"replace_note")));
+        },seq(title),note));
     }
 
     private void runStep(boolean single) {
@@ -27,17 +29,26 @@ final class SequenceScreen extends CompactScreen {
     }
 
     private void transfer(boolean load) {
-        try {
-            SequenceFile.transfer(load);
-            status=load?"loaded":"exported";
-            if (load) page=0;
-        } catch (Exception e) { status="error"; }
+        status="working";
+        try { SequenceFile.begin(load); }
+        catch (RuntimeException e) { status="error"; }
+        clearAndInit();
+    }
+
+    void finished(String message) {
+        status=message;
+        if (status.equals("loaded")) page=0;
         clearAndInit();
     }
 
     @Override protected void init() {
         layout(414,180);
         int a=span/4;
+        if (SequenceFile.busy()) {
+            button(span-54,2,54,Text.translatable("mc.gui.back"),this::close);
+            button((span-100)/2,100,100,seq("cancel"),SequenceFile::cancel);
+            return;
+        }
         page=Math.min(page,Math.max(0,(steps.size()-1)/4));
         button(span-138,2,80,seq(steps.isEmpty()?"record":"append"),()->{
             client.setScreen(null);
@@ -63,6 +74,11 @@ final class SequenceScreen extends CompactScreen {
     @Override public void renderBackground(DrawContext ctx,int x,int y,float delta) {
         super.renderBackground(ctx,x,y,delta);
         int a=span/4;
+        if (SequenceFile.busy()) {
+            line(ctx,0,52,span,SequenceFile.progress().getString(),GOLD);
+            line(ctx,0,70,span,seq("reserve").getString(),DIM);
+            return;
+        }
         line(ctx,span-253,6,112,Math.min((long)cursor+1,steps.size())+" / "+steps.size(),GOLD);
         line(ctx,3*a+23,48,span-3*a-44,""+(page+1),DIM);
         if (steps.isEmpty()) line(ctx,0,82,span,seq("empty").getString(),DIM);
@@ -81,7 +97,9 @@ final class SequenceScreen extends CompactScreen {
                     +"  "+(s.slot()<0?"":"["+(s.slot()+1)+"] ")+s.item().replace("minecraft:","");
             line(ctx,0,y0,span,text,i==cursor?GOLD:WHITE);
         }
-        line(ctx,0,148,span,seq(status.isEmpty()?"note":status).getString(),status.equals("error")?RED:DIM);
+        boolean failed=status.equals("error") || status.equals("low_space");
+        line(ctx,0,148,span,seq(status.isEmpty()?(!steps.isEmpty() && idOnly()?"id_only":"note"):status).getString(),
+                failed?RED:DIM);
         line(ctx,0,164,span,"config/modular_circuit/sequences/"+file+".json",DIM);
     }
 }

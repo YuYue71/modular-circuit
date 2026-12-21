@@ -6,6 +6,9 @@ import java.util.List;
 public sealed interface Feature permits ActionFeature, ContinuousFeature {
     String id();
     String category();
+    /** Nested shortcuts retain their own configuration and key conflict checks. */
+    default boolean listed() { return true; }
+    default String parentId() { return ""; }
     default String defaultKey() { return ""; }
     /** First mode is the default. Return a stable, nonempty subset for this feature. */
     default List<String> triggerModes() {

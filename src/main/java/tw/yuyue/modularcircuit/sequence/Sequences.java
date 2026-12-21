@@ -9,6 +9,7 @@ import net.minecraft.client.input.KeyboardInput;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.item.BlockItem;
+import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
@@ -24,7 +25,7 @@ public final class Sequences {
     enum Kind { USE, PLACE, BREAK, MOVE }
     record Step(int gt,Kind kind,int x,int y,int z,Direction face,double u,double v,double w,
                 float yaw,float pitch,Hand hand,String block,String item,boolean sneak,
-                double px,double py,double pz,int slot,boolean jump,boolean sprint,boolean flying) {
+                double px,double py,double pz,int slot,boolean jump,boolean sprint,boolean flying,String fingerprint) {
         Vec3d feet() { return new Vec3d(px,py,pz); }
         BlockPos pos() { return new BlockPos(x,y,z); }
     }
@@ -50,6 +51,7 @@ public final class Sequences {
     private static boolean dispatching;
     private static final Setting<Integer> cap=Setting.integer("limit",2048,1,LIMIT);
     private static final Setting<Boolean> autoSlot=Setting.bool("auto_select",true);
+    private static final Setting<Boolean> strictItem=Setting.bool("strict_item",true);
     private static final Setting<Boolean> autoFly=Setting.bool("auto_fly",true);
     private static final Setting<Boolean> movement=Setting.bool("movement",true);
     private static Step initial, last, driving;
@@ -63,7 +65,7 @@ public final class Sequences {
             public String category() { return "features"; }
             public boolean requiresWorld() { return true; }
             public List<String> triggerModes() { return List.of("press","release","double"); }
-            public List<Setting<?>> settings() { return List.of(cap,movement,autoFly,autoSlot); }
+            public List<Setting<?>> settings() { return List.of(cap,movement,autoFly,autoSlot,strictItem); }
             public Screen createScreen(Screen parent) {
                 pause();
                 if (recording) {
@@ -100,7 +102,7 @@ public final class Sequences {
     }
 
     static void record() {
-        if (steps.size()>=cap.get() || playing || mc().world==null) { notice("busy"); return; }
+        if (SequenceFile.busy() || steps.size()>=cap.get() || playing || mc().world==null) { notice("busy"); return; }
         recording=true;
         session=mc().world;
         previous=clock;
@@ -130,7 +132,7 @@ public final class Sequences {
                 MathHelper.wrapDegrees(player.getYaw()),player.getPitch(),hand,Registries.BLOCK.getId(state.getBlock()).toString(),
                 Registries.ITEM.getId(player.getStackInHand(hand).getItem()).toString(),player.isSneaking(),
                 player.getX(),player.getY(),player.getZ(),player.getInventory().selectedSlot,
-                player.input.jumping,player.isSprinting(),player.getAbilities().flying));
+                player.input.jumping,player.isSprinting(),player.getAbilities().flying,fingerprint(player.getStackInHand(hand))));
         last=steps.get(steps.size()-1);
         lastMoveTick=clock;
         if (steps.size()>=cap.get()) recording=false;
@@ -143,7 +145,8 @@ public final class Sequences {
         return new Step(gt,Kind.MOVE,b.getX(),b.getY(),b.getZ(),Direction.UP,0,0,0,
             MathHelper.wrapDegrees(p.getYaw()),p.getPitch(),Hand.MAIN_HAND,"minecraft:air",
             Registries.ITEM.getId(p.getMainHandStack().getItem()).toString(),p.isSneaking(),
-            p.getX(),p.getY(),p.getZ(),p.getInventory().selectedSlot,p.input.jumping,p.isSprinting(),p.getAbilities().flying);
+            p.getX(),p.getY(),p.getZ(),p.getInventory().selectedSlot,p.input.jumping,p.isSprinting(),p.getAbilities().flying,
+            fingerprint(p.getMainHandStack()));
     }
 
     private static void sampleMovement(boolean flush) {
@@ -173,6 +176,7 @@ public final class Sequences {
         retryAt=0;
     }
     public static void clear() {
+        SequenceFile.cancel();
         generation++;
         pause();
         recording=false;
@@ -189,7 +193,7 @@ public final class Sequences {
     static BlockPos start() { return origin; }
 
     static void play(boolean step) {
-        if (steps.isEmpty() || recording || mc().world==null || mc().player==null) return;
+        if (SequenceFile.busy() || steps.isEmpty() || recording || mc().world==null || mc().player==null) return;
         if (cursor>=steps.size()) cursor=0;
         if (offset==null || cursor==0)
             offset=relative ? mc().player.getBlockPos().subtract(origin) : BlockPos.ORIGIN;
@@ -226,7 +230,7 @@ public final class Sequences {
         var inv=mc().player.getInventory();
         for (int i=-1;i<9;i++) {
             int index=i==-1?s.slot:i;
-            if (index>=0 && Registries.ITEM.getId(inv.getStack(index).getItem()).toString().equals(s.item)) {
+            if (index>=0 && matches(s,inv.getStack(index))) {
                 inv.selectedSlot=index;
                 return;
             }
@@ -270,6 +274,13 @@ public final class Sequences {
 
     private static boolean approach(Step s) {
         if (!movement.get() || s.slot<0) return true;
+        if (autoSlot.get() && s.hand==Hand.MAIN_HAND) {
+            select(s);
+            if (!matches(s)) {
+                retryOrPause("item_mismatch");
+                return false;
+            }
+        }
         var p=mc().player;
         var to=s.feet().add(Vec3d.of(offset));
         var delta=to.subtract(p.getPos());
@@ -298,7 +309,6 @@ public final class Sequences {
             driving=s;
             p.setYaw(s.yaw);
             p.setPitch(s.pitch);
-            select(s);
             return false;
         }
         driving=null;
@@ -337,7 +347,6 @@ public final class Sequences {
             if (!approach(s)) return;
             if (s.kind==Kind.MOVE) {
                 if (movement.get()) {
-                    select(s);
                     player.setYaw(s.yaw);
                     player.setPitch(s.pitch);
                 }
@@ -350,11 +359,7 @@ public final class Sequences {
         // Only retry before interacting. A delayed or missing receipt must never duplicate a click.
         if (!session.isChunkLoaded(target) || player.isUsingItem() || !matches(s)
                 || !Registries.BLOCK.getId(session.getBlockState(target).getBlock()).toString().equals(s.block)) {
-            if (retries<3) {
-                retryAt=clock+(2L<<retries++);
-                aimed=false;
-                notice("retry",retries);
-            } else { pause();notice("mismatch",cursor+1); }
+            retryOrPause(matches(s)?"mismatch":"item_mismatch");
             return;
         }
         if (flightRequired && !player.getAbilities().flying) {
@@ -433,9 +438,36 @@ public final class Sequences {
         if (wait==0 && next.kind!=Kind.MOVE && approach(next)) prepare(next);
     }
 
-    private static boolean matches(Step s) {
-        return Registries.ITEM.getId(mc().player.getStackInHand(s.hand).getItem()).toString().equals(s.item);
+    private static void retryOrPause(String reason) {
+        driving=null;
+        alignSneak=false;
+        if (retries<3) {
+            retryAt=clock+(2L<<retries++);
+            aimed=false;
+            notice("retry",retries);
+        } else { pause();notice(reason,cursor+1); }
     }
+
+    // Counts can change after each placement. Keep a digest of sorted SNBT, never raw book or container data.
+    private static String fingerprint(ItemStack stack) {
+        var nbt=stack.getNbt();
+        if (nbt==null || nbt.isEmpty()) return "-";
+        try {
+            var hash=java.security.MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(hash.digest(nbt.asString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    private static boolean matches(Step s,ItemStack stack) {
+        return Registries.ITEM.getId(stack.getItem()).toString().equals(s.item)
+                && (!strictItem.get() || s.fingerprint.isEmpty() || s.fingerprint.equals(fingerprint(stack)));
+    }
+
+    private static boolean matches(Step s) {
+        return matches(s,mc().player.getStackInHand(s.hand));
+    }
+
+    static boolean idOnly() { return !strictItem.get() || steps.hasLegacy(); }
 
     private static boolean hits(Step s,BlockPos pos,double reach) {
         HitResult aim=mc().player.raycast(reach,1,false);

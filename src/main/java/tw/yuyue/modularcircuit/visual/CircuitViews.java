@@ -13,7 +13,7 @@ import net.minecraft.world.block.NeighborUpdater;
 import net.minecraft.world.tick.ChunkTickScheduler;
 import tw.yuyue.modularcircuit.api.*;
 import static tw.yuyue.modularcircuit.api.Setting.*;
-import static tw.yuyue.modularcircuit.visual.Visuals.target;
+import static tw.yuyue.modularcircuit.visual.VisualDisplay.trackedTarget;
 
 public final class CircuitViews {
     private CircuitViews() {}
@@ -93,7 +93,7 @@ public final class CircuitViews {
         void clear() { watch=null; }
         void tick() {
             var client=MinecraftClient.getInstance();
-            var pos=target();
+            var pos=trackedTarget();
             if (!local.get() || pos==null || !measured.get() || client.getServer()==null) watch=null;
             else if (watch==null || watch.trace!=micro.get() || !watch.origin.equals(pos) || watch.dimension!=client.world.getRegistryKey())
                 watch=new Watch(client.world,pos,micro.get());
@@ -101,6 +101,7 @@ public final class CircuitViews {
         void render(WorldRenderContext ctx,BlockPos pos,Set<BlockPos> path) {
             if (!local.get() || pos==null || watch==null && !reference.get()) return;
             try (var p=new Painter(ctx,xray.get(),opacity.get(),background.get())) {
+                p.layer="order";
                 draw(ctx,p,pos,path);
             }
         }
@@ -167,7 +168,7 @@ public final class CircuitViews {
         public void onDisable() { enabled=false; generation++; busy=false; pending=null; }
         public void tick() {
             var client=MinecraftClient.getInstance();
-            var hit=target();
+            var hit=trackedTarget();
             var pos=hit==null?null:hit.toImmutable();
             var server=client.getServer();
             if (!queue.get() || server==null || pos==null) { pending=null; return; }
@@ -192,7 +193,7 @@ public final class CircuitViews {
             });
         }
         void draw(WorldRenderContext ctx,Painter p) {
-            var pos=target();
+            var pos=trackedTarget();
             if (pos==null) return;
             var world=ctx.world();
             var state=world.getBlockState(pos);
@@ -224,7 +225,7 @@ public final class CircuitViews {
             double top=Visuals.top(world,pos,state);
             int row=Visuals.targetRows(state);
             if (seen) p.label(pos,top,trigger.equals("unknown")?row:row+1,tr("queued")+" P"+t.priority+" +"+(t.due-world.getTime())+" GT",CYAN,true);
-            if (trigger.equals("unknown")) return;
+            if (trigger.equals("unknown") || seen && VisualDisplay.smartTarget(pos)) return;
             boolean special=trigger.equals("event") || trigger.equals("instant") || trigger.equals("locked");
             p.label(pos,top,row,(special?"~":"~P"+pr)+(special || reason.get()?" "+tr(trigger):""),GOLD,true);
         }

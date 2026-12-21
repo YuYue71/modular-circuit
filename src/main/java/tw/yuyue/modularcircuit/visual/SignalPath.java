@@ -12,8 +12,8 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 
 /** Directed topology, not an event simulator. Stop solid-to-solid propagation. */
 final class SignalPath extends Visuals.Overlay {
-    private final Setting<String> direction=choice("direction","forward","forward","reverse");
-    private final Setting<Integer> budget=integer("budget",64,8,256);
+    private final Setting<String> direction=choice("direction","reverse","forward","reverse");
+    private final Setting<Integer> budget=integer("budget",256,8,256);
     private final Setting<Boolean> active=bool("live",true), values=bool("values",true),
             arrows=bool("arrows",true), loops=bool("loops",true);
     private final Setting<Boolean> order=bool("order",true);
@@ -27,6 +27,13 @@ final class SignalPath extends Visuals.Overlay {
     private final Map<BlockPos,Integer> levels=new LinkedHashMap<>();
     private final Set<BlockPos> stack=new HashSet<>(), feedback=new HashSet<>(), splits=new HashSet<>();
     private BlockPos root;
+    private final Set<BlockPos> changes=new HashSet<>();
+    boolean contains(BlockPos pos) { return levels.containsKey(pos); }
+    boolean valuesShown() { return values.get(); }
+    boolean keyPoint(BlockPos pos) {
+        return pos.equals(root) || changes.contains(pos) || feedback.contains(pos)
+                || splits.contains(pos) || stamps.containsKey(pos);
+    }
     private boolean reverse, limited, live, highlight;
     private final CircuitViews.LocalOrder local;
     SignalPath(CircuitViews.LocalOrder local) {
@@ -126,7 +133,7 @@ final class SignalPath extends Visuals.Overlay {
     }
 
     private void reset() {
-        links.clear();levels.clear();stack.clear();feedback.clear();splits.clear();limited=false;
+        links.clear();levels.clear();changes.clear();stack.clear();feedback.clear();splits.clear();limited=false;
     }
     public void onDisable() {
         reset();
@@ -140,7 +147,7 @@ final class SignalPath extends Visuals.Overlay {
     public void tick() {
         reset();
         reverse=direction.get().equals("reverse");
-        var hit=Visuals.target();
+        var hit=VisualDisplay.trackedTarget();
         var client=MinecraftClient.getInstance();
         var world=client.world;
         if (hit==null || world==null || !world.isChunkLoaded(hit)) { onDisable();return; }
@@ -159,6 +166,8 @@ final class SignalPath extends Visuals.Overlay {
             live=false;
         }
         visit(world,root,null);
+        for (var link:links) if (!Objects.equals(levels.get(link.source),levels.get(link.dest)))
+            changes.add(reverse?link.source:link.dest);
         if (order.get() && client.getServer()!=null) {
             PathTrace.start(world,root,reverse,levels.keySet());
             stamps=PathTrace.snapshot(world.getTime(),lifetime.get());
@@ -184,14 +193,17 @@ final class SignalPath extends Visuals.Overlay {
             int color=cycle?0xff6388:pos.equals(root)?0xffda75:highlight && !liveNodes.contains(pos)?0x8596a6:splits.contains(pos)?0x73ff93:line;
             p.box(pos,color);
             String text=values.get()?(e.getValue()<0?"?":""+e.getValue()):"";
+            if (VisualDisplay.summarizes(pos) && Visuals.hasOutput(ctx.world(),pos,e.getValue())) text="";
             if (cycle) text+=" "+CircuitViews.tr("loop");
-            if (pos.equals(root)) text="~"+CircuitViews.tr(reverse?"reverse":"forward")+" "+text+(limited?" ...":"");
-            if (!text.isBlank()) p.label(pos,.82,0,text,color);
+            if (pos.equals(root) && !(VisualDisplay.smartTarget(pos) && links.isEmpty() && !limited && !cycle && text.isEmpty())) text="~"+CircuitViews.tr(reverse?"reverse":"forward")+(text.isBlank()?"":" "+text)+(limited?" ...":"");
+            if (!text.isBlank() && (keyPoint(pos) || VisualDisplay.detail(pos))) p.label(pos,.82,0,text,color);
             var stamp=stamps.get(pos);
             if (stamp!=null) {
                 var state=ctx.world().getBlockState(pos);
                 double y=Math.max(1.06,Visuals.top(ctx.world(),pos,state)+Visuals.targetRows(state)*.194);
+                p.layer="order";
                 p.label(pos,y,0,stamp,0xffed9c,true);
+                p.layer=id();
             }
         }
     }
