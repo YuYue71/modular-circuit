@@ -1,4 +1,4 @@
-# Modular Circuit | 模組電路
+# Modular Circuit
 
 [![Build](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml/badge.svg)](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
