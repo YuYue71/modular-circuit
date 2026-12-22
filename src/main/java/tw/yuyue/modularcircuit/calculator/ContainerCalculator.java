@@ -1,12 +1,15 @@
 package tw.yuyue.modularcircuit.calculator;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.screen.*;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import tw.yuyue.modularcircuit.api.*;
+import tw.yuyue.modularcircuit.core.FeatureManager;
 import tw.yuyue.modularcircuit.gui.CompactScreen;
 
 public final class ContainerCalculator implements ScreenProvider {
@@ -20,11 +23,47 @@ public final class ContainerCalculator implements ScreenProvider {
     static final int[] SLOTS = {27,54,5,9,1,3};
     private static final int[] CAPS = {64,16,1};
     private final Setting<Boolean> extended=Setting.bool("extended",false);
+    private final Setting<Boolean> preview=Setting.bool("preview",false);
     private final Setting<String> kind = Setting.choice("kind","chest",TYPES.toArray(String[]::new));
     private final Setting<String> stack = Setting.choice("stack","64","64","16","1");
     public String id() { return "container_calculator"; }
     public String category() { return "tools"; }
-    public List<Setting<?>> settings() { return List.of(kind,stack,extended); }
+    public List<Setting<?>> settings() { return List.of(kind,stack,extended,preview); }
+
+    private static BooleanSupplier showPreview = () -> false;
+
+    public static void registerPreview(FeatureManager manager) {
+        for (Feature feature : manager.features()) {
+            if (feature instanceof ContainerCalculator calculator) {
+                showPreview = () -> manager.master() && calculator.preview.get();
+                return;
+            }
+        }
+    }
+
+    public static boolean previewEnabled() { return showPreview.getAsBoolean(); }
+
+    // A screen can represent a virtual container. Report the visible inventory's equivalent
+    // strength only, never infer a world block or count the player's slots or cursor stack.
+    public static int previewPower(ScreenHandler handler) {
+        int size;
+        if (handler instanceof GenericContainerScreenHandler chest) {
+            if (chest.getRows()!=3 && chest.getRows()!=6) return -1;
+            size=chest.getRows()*9;
+        } else if (handler instanceof Generic3x3ContainerScreenHandler) size=9;
+        else if (handler instanceof HopperScreenHandler || handler instanceof BrewingStandScreenHandler) size=5;
+        else if (handler instanceof AbstractFurnaceScreenHandler) size=3;
+        else if (handler instanceof ShulkerBoxScreenHandler) size=27;
+        else return -1;
+        if (handler.slots.size()<size) return -1;
+        var inventory=handler.getSlot(0).inventory;
+        if (inventory.size()!=size) return -1;
+        for (int i=0;i<size;i++) {
+            var slot=handler.getSlot(i);
+            if (slot.inventory!=inventory || slot.getIndex()!=i) return -1;
+        }
+        return ScreenHandler.calculateComparatorOutput(inventory);
+    }
     public Screen createScreen(Screen parent) { return extended.get()?new OverstackScreen(parent,this,TYPES.indexOf(kind.get()),stack.get()):normal(parent); }
 
     Screen normal(Screen parent) { return new ContainerScreen(parent); }

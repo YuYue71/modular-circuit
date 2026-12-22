@@ -7,6 +7,7 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gl.ShaderProgram;
 import net.minecraft.client.render.*;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
@@ -49,7 +50,10 @@ final class Painter implements AutoCloseable {
     }
 
     private Matrix4f plane(BlockPos pos, Direction side, float distance) {
-        Matrix4f m = center(pos, .5);
+        return plane(center(pos, .5), side, distance);
+    }
+
+    private Matrix4f plane(Matrix4f m, Direction side, float distance) {
         switch (side) {
             case UP -> m.rotateX(-HALF_PI);
             case DOWN -> m.rotateX(HALF_PI);
@@ -111,6 +115,28 @@ final class Painter implements AutoCloseable {
         else arrow(pos,direction,rgb);
     }
 
+    void entityBox(Box bounds, int rgb) {
+        var center = bounds.getCenter().subtract(camera.getPos());
+        float x = (float) bounds.getLengthX() / 2, y = (float) bounds.getLengthY() / 2,
+                z = (float) bounds.getLengthZ() / 2;
+        for (Direction side : SIDES) {
+            var axis = side.getAxis();
+            var m = new Matrix4f(view).translate((float) center.x, (float) center.y, (float) center.z);
+            plane(m, side, axis == Direction.Axis.X ? x : axis == Direction.Axis.Y ? y : z);
+            border(m, axis == Direction.Axis.X ? z : x, axis == Direction.Axis.Y ? z : y, .015f, rgb);
+        }
+    }
+
+    private void border(Matrix4f m, float w, float h, float thickness, int rgb) {
+        for (int i = 0; i < 4; i++) {
+            quad(m, -w, h, -w, h-thickness, w-thickness, h-thickness, w-thickness, h, rgb);
+            m.rotateZ(HALF_PI);
+            float swap = h;
+            h = w;
+            w = swap;
+        }
+    }
+
     void box(BlockPos pos, int rgb) {
         // Range is applied to the source block. A preview can extend beyond it.
         if (xray && !VisualDisplay.allowXray(pos)) {
@@ -118,11 +144,7 @@ final class Painter implements AutoCloseable {
             return;
         }
         for (Direction side : SIDES) {
-            Matrix4f m = plane(pos, side, .503f);
-            for (int i = 0; i < 4; i++) {
-                quad(m, -.503f, .503f, -.503f, .478f, .478f, .478f, .478f, .503f, rgb);
-                m.rotateZ(HALF_PI);
-            }
+            border(plane(pos, side, .503f), .503f, .503f, .025f, rgb);
         }
     }
 

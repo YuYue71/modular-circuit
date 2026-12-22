@@ -2,6 +2,7 @@
   "required": true,
   "package": "tw.yuyue.modularcircuit.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["NeighborTraceMixin", "RailWireTraceMixin", "ActionReceiptMixin", "MovementInputMixin", "HudInfoAccessor"],
+  "client": ["NeighborTraceMixin", "RailWireTraceMixin", "ActionReceiptMixin", "MovementInputMixin", "HudInfoAccessor",
+    "ContainerPreviewMixin", "RegionFilterMixin", "SodiumFilterMixin"],
   "injectors": { "defaultRequire": 1 }
 }

@@ -69,6 +69,29 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 3. 回到遊戲按住圓盤快捷鍵, 移動滑鼠選擇, 放開執行. 切換模式下可左鍵點選或再按一次快捷鍵. 滾輪或左右方向鍵換頁. 回到中央放開, 右鍵或 Esc 取消. 指令範圍與執行確認設定同樣適用.
 4. 齒輪可調整 4, 6, 8, 12, 16 格, 大小, 背景, 取消半徑, 名稱, 預覽, 音效和滾輪. 縮減格數會隱藏超出範圍的位置, 保留原配置. 可編輯既有格位並確認交換位置.
 
+**指令巨集**
+
+新增或編輯指令時點 **巨集**. 每行一步, 指令可省略開頭的 `/`. 空行和以 `#` 開頭的註解行會略過. 編輯框最多 65536 字元, 每份最多 128 個有效行. 每條指令不含開頭的 / 最多 255 字元, @message 後的本機文字最多 1024 字元. 點上方模式按鈕切換, 再點 **套用**. 設定名稱, 頁面與格位或直接快捷鍵後 **儲存**. 指令以明文保存在本機, 請勿輸入密碼.
+
+- **全部執行** 依序執行各步驟. **間隔執行** 在兩條伺服器指令之間額外等待 1-72000 個客戶端遊戲刻, 預設 10. 再次觸發同一巨集或輸入 `/modularcircuit cancel` 可取消剩餘指令. 停用功能, 切換世界或斷線也會停止.
+- **逐次輪替** 每次觸發發送下一條, 到底後回到第一條. **隨機執行** 每次抽一條. **填入聊天框** 只填入第一條, 由你決定是否送出.
+- 客戶端無法保證伺服器在同一刻完成所有指令. 伺服器可能限速或拒絕個別指令, 已發送的指令不會回滾. 請依伺服器規則設定間隔.
+
+**全部執行** 和 **間隔執行** 支援本機控制語法. 點 **語法** 查看範例. 控制行不加 `/`, 也不會傳給伺服器.
+
+- `@wait 20` 等待 20 GT. 也可寫 `@wait 10gt`, `@wait 5rt`, `@wait 2s` 或 `@wait 500ms`. 使用正整數, 1 RT = 2 GT, 1 秒換算 20 GT, 毫秒向上取整到整刻. 每次限 1-72000 GT. 固定間隔 10 GT 加上 `@wait 20` 共等待 30 GT.
+- `@repeat 3` 到 `@end` 之間的步驟執行 3 次. 限 1-64 次, 區段不可留空或巢狀. 展開後含控制動作最多 256 步, 至少要有一條指令或訊息.
+- `@message 文字` 只在本機聊天欄顯示訊息. `@stop` 結束整份巨集.
+
+以下範例每隔 1 秒在本機顯示一次提示, 共 3 次.
+
+```text
+@repeat 3
+@wait 1s
+@message 測試
+@end
+```
+
 在 **功能 > 自訂指令快捷鍵綁定** 開啟開關, 點齒輪選 **新增**. 輸入名稱與指令 (例如 `/time query daytime`), 點 **未綁定** 錄製組合鍵並儲存. 回到遊戲後按組合鍵, 確認才會送出. 功能清單那一列的快捷鍵控制整組綁定的開關.
 
 新增時預設限目前世界或伺服器, 可改為所有單人世界或不限範圍. 可逐筆關閉確認. 伺服器未列出的指令仍會詢問, 能否執行由伺服器決定. 模組會檢查內部組合鍵衝突. 指令以純文字保存在 `config/modular_circuit/commands.json` 和備份中, 請勿填入密碼. 重設開關會保留清單, 可在齒輪內逐筆刪除.
@@ -85,7 +108,11 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 
 #### 追蹤訊號與更新順序
 
-- **視覺 > 訊號傳遞路徑**. 指向起點, 在齒輪切換正向或反向. 顏色區分起點 (黃), 分支 (綠) 與可能回授 (粉). 帶電模式追蹤相鄰紅石粉逐格衰減及可讀輸出. 單人開啟路徑更新順序時, 灰色保留未帶電路段. 單人遊戲先指向起點再觸發, N 為鄰居回呼, W 為方塊狀態寫入. N123:4x2 表示第 123 GT 首次回呼為路徑內第 4 個事件, 共 2 次. 兩種事件共用每刻序號. 只顯示實際捕捉到的事件, 改變起點或路徑會重新監測. 數字表示目前讀值, `?` 表示未知, `...` 表示達到追蹤上限. 這是依當前方塊狀態推算的局部路徑, 不涵蓋所有隔方塊讀取, QC 或瞬間變化.
+- **視覺 > 選擇性渲染**. 在齒輪選紅石電路, 模擬電路, 機械結構, 物流系統, 訊號路徑或自訂方塊 ID (例如 `repeater,comparator`). 路徑預設需要另開訊號傳遞路徑並指向目標. 可只顯示所選, 隱藏所選, 或把其餘方塊半透明化. 以啟用時的位置為中心, 或輸入兩角絕對座標 (每邊最多 65 格). 關閉設定套用, 按住停用可暫時還原. 只改畫面, 隱藏方塊仍有碰撞和互動. 半透明預覽限相機各軸 16 格內的模型表面, 最多 8192 個四邊形, 不重畫流體或特殊方塊實體. 請遵守伺服器規則.
+- **視覺 > 實體 ID 顯示 > 掉落物合併範圍**. 顯示掉落物碰撞箱水平各延伸 0.5 格的搜尋範圍. 其他物品的碰撞箱相交仍需通過物品種類, 資料, 數量及擁有者等檢查.
+- **工具 > 容器訊號計算器**. 在齒輪啟用即時預覽, 開啟箱子, 界伏盒, 漏斗, 投擲器, 發射器, 熔爐或釀造台時, 物品欄標題旁顯示等效訊號. 不計玩家背包或游標, 虛擬選單的數值不代表實體方塊輸出.
+- **路徑規模**. 預設 512, 可設 8 到 2147483647. 舊版預設 256 自動升到 512. 分刻追蹤已載入區域, 記憶體不足時提早停止. 每幀最多繪製 4096 個節點和 4096 個箭頭. 充能實心方塊可驅動機構, 紅石粉不能透過實心方塊再推動另一段粉. 鐵軌連通不表示訊號一定可達.
+- **視覺 > 訊號傳遞路徑**. 指向起點, 在齒輪切換正向或反向. 顏色區分起點 (黃), 分支 (綠) 與可能回授 (粉). 帶電模式追蹤相鄰紅石粉逐格衰減及可讀輸出. 單人開啟路徑更新順序時, 灰色保留未帶電路段. 單人遊戲先指向起點再觸發, N 為鄰居回呼, W 為方塊狀態寫入. N123:4x2 表示第 123 GT 首次回呼為路徑內第 4 個事件, 共 2 次. 兩種事件共用每刻序號. 只顯示實際捕捉到的事件, 改變起點或路徑會重新監測. 數字表示目前讀值, `?` 表示未知, `...` 表示掃描中或已達上限. 這是依當前方塊狀態推算的局部路徑, 不涵蓋所有隔方塊讀取, QC 或瞬間變化.
 - **視覺 > 計劃刻優先級**. 指向中繼器或比較器查看預期優先級 `~P` 與條件. 同一執行刻中較小的優先級數字先處理. 單人遊戲另顯示整合伺服器已排程的對應方塊刻, 例如 `已排程 P-1 +2 GT`. 每次只檢查目標區塊佇列中至多 4096 筆, 短暫排程可能在取樣間隔內完成. 活塞的方塊事件另行標示.
 - **訊號傳遞路徑 > 齒輪 > 鄰近更新標記**. 單人遊戲先瞄準再觸發. `#` 是所指來源的直接鄰居回呼 (最多 32 次), `M` 是半徑 8 格內鐵軌與紅石粉狀態寫入的微時序 (最多 128 次, 包含放置與形狀變化). 兩者各自以最近發生事件的 GT 編號, 請先核對刻數. 多人無伺服器實測資料. 齒輪可開啟 `~` 六向參考, 不代表實際電路順序.
 
@@ -222,6 +249,29 @@ Send container output to the encoder and then to the comparator chain. Once the 
 3. Hold the wheel key, move the mouse and release to select. In Toggle mode click or press the key again. Scroll or use the left and right arrows to change pages. Release at the center, right-click or press Esc to cancel. Scope and confirmation settings still apply.
 4. Use the gear for 4, 6, 8, 12 or 16 slots, size, background, cancel radius, names, preview, sounds and scrolling. Reducing the slot count hides higher slots without deleting assignments. Move a placed command onto another and confirm to swap them.
 
+**Command macros**
+
+Choose **Macro** when editing a command. Enter up to 65536 characters and 128 active lines, one step per line. Each command allows 255 characters excluding the optional leading slash. Local @message text allows 1024 characters. Empty lines and lines starting with `#` are ignored. Select a mode, click **Apply**, then name the entry, assign a wheel slot or shortcut and **Save**. Commands are stored locally in plain text. Keep passwords out of macros.
+
+- **Send all** runs steps in order. **Interval** adds a delay of 1-72000 client ticks (default 10) between server commands. Trigger the same entry again or use `/modularcircuit cancel` to cancel remaining commands. Disabling the feature, changing worlds or disconnecting also cancels the queue.
+- **Cycle** sends one command per trigger and wraps around. **Random** picks one per trigger. **Fill chat** inserts only the first command for manual editing and submission.
+- The server may rate-limit or reject individual commands. Same-tick execution is not guaranteed and earlier commands cannot be rolled back. Respect server rules.
+
+**Send all** and **Interval** support local controls. Click **Syntax** for examples. Write each control without a slash on its own line. Controls stay on the client.
+
+- `@wait 20` waits 20 GT. Other examples include `@wait 10gt`, `@wait 5rt`, `@wait 2s` and `@wait 500ms`. Use positive integers. 1 RT = 2 GT and 1 second converts to 20 GT. Milliseconds round up to whole ticks. Each wait must be 1-72000 GT. A 10 GT interval plus `@wait 20` gives 30 GT.
+- `@repeat 3` runs the steps up to `@end` three times. Use 1-64 repeats with no empty or nested blocks. The expanded macro must contain a command or message and may have up to 256 steps including controls.
+- `@message text` displays text in local chat only. `@stop` ends the entire macro.
+
+This example shows a local reminder once per second, three times.
+
+```text
+@repeat 3
+@wait 1s
+@message Test
+@end
+```
+
 Enable **Features > Command shortcuts and wheel**, use the gear to open the command editor and choose **Add**. Enter a name and command such as `/time query daytime`. Click **Unbound**, press a combination and release it. Save and return to the game. The shortcut in the main feature row toggles the entire group.
 
 New entries default to the current world or server and require confirmation. You can select all singleplayer worlds or any location, and change confirmation per entry. Commands missing from the server command list still prompt. Server permissions apply. Conflict detection covers this mod's bindings. Commands are stored in plain text in `config/modular_circuit/commands.json` and its backup. Avoid passwords. Resetting the switch preserves entries. Delete them individually in the gear editor.
@@ -238,7 +288,11 @@ New entries default to the current world or server and require confirmation. You
 
 #### Trace a circuit
 
-- **Signal path** follows adjacent connections forward or backward from the targeted block. Yellow marks the origin, green a branch and pink a possible loop. Live tracing follows dust attenuation and visible power. Turn it off to inspect topology. A question mark means unavailable and `...` marks the traversal limit. The local model can miss indirect inputs, quasi-connectivity and transient events.
+- **Visuals > Selective rendering**. Choose redstone, analog, mechanical, logistics, signal path or custom block IDs (e.g. `repeater,comparator`). For path filtering enable Signal path and aim at a target. Show only selected blocks, hide them or fade the rest. Use the activation position or two absolute XYZ corners (up to 65 blocks per axis). Close settings to apply. Use inverse hold to temporarily restore normal rendering. Hidden blocks still collide and receive clicks. Fading previews up to 8192 model quads within 16 blocks per axis of the camera, excluding fluids and special block entity renderers. Follow server rules.
+- **Visuals > Entity IDs**. Enable the drop merge range to see the item hitbox expanded horizontally by 0.5 blocks. Intersecting drops must still meet type, data, count and ownership requirements.
+- **Tools > Container calculator**. Enable live preview in settings. Chest, shulker, hopper, dropper, dispenser, furnace and brewing screens show equivalent power beside the inventory heading. Player slots and cursor stacks are excluded. Virtual menus may have no physical output.
+- **Path size**. The default rises from 256 to 512 on upgrade. Choose 8 to 2147483647 blocks. Scans span ticks in loaded chunks and stop early under memory pressure. Each frame draws up to 4096 nodes and 4096 arrows. Dust can drive a device through a solid block but cannot power another dust through it. Connected rails do not imply unlimited power propagation.
+- **Signal path** follows adjacent connections forward or backward from the targeted block. Yellow marks the origin, green a branch and pink a possible loop. Live tracing follows dust attenuation and visible power. Turn it off to inspect topology. A question mark means unavailable and `...` marks an ongoing or limited scan. The local model can miss indirect inputs, quasi-connectivity and transient events.
 - **Scheduled tick priority** shows a predicted `~P` and its condition. Lower numbers run first within a due tick. In singleplayer, a separate queued value comes from the integrated server. It samples up to 4096 entries in the targeted chunk and can miss short-lived ticks. Piston block events are labeled separately.
 - **Path updates**. Aim before triggering. In singleplayer with order enabled, inactive branches appear dim. In singleplayer N marks neighbor callbacks and W marks state writes. N123:4x2 means two callbacks in GT 123, the first at event 4 on this path. Both share a per-tick counter. Changing the path starts a new trace.
 - **Signal path > Settings > Local update markers**. Aim before triggering a circuit in singleplayer. `#` marks up to 32 direct neighbor callbacks from the target. `M` marks up to 128 rail and dust state writes within 8 blocks, including placement and shape changes. Each stream counts separately within its latest active GT. Check the tick labels. Multiplayer lacks server traces. The optional `~` six-way reference only illustrates a generic order.

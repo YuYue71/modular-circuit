@@ -9,6 +9,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.core.CommandKeys;
+import tw.yuyue.modularcircuit.core.MacroPlan;
 import tw.yuyue.modularcircuit.core.CommandKeys.Entry;
 import java.util.*;
 
@@ -20,7 +21,15 @@ public final class CommandScreen extends CompactScreen {
     private String name, command, key, scope, failure = "";
     private ButtonWidget capture;
     private String wheelPage, mode;
-    private int slot;
+    private int slot, interval;
+    private String action, syntaxError="";
+
+    void applyMacro(String value,String kind,int ticks) {
+        command=value;
+        action=kind;
+        interval=ticks;
+        failure="";
+    }
     private static final List<String> MODES = List.of("press", "release", "double");
 
     public CommandScreen(Screen parent, CommandKeys model) {
@@ -33,6 +42,7 @@ public final class CommandScreen extends CompactScreen {
         var e = i < 0 ? new Entry("", "", "", CommandKeys.here(), true, true) : model.entries().get(i);
         name = e.name(); command = e.command(); key = e.key(); scope = e.scope();
         confirm = e.confirm(); enabled = e.enabled();
+        action=e.action(); interval=e.interval();
         mode = e.mode(); slot = e.slot();
         wheelPage = i < 0 ? model.pages().get(0) : e.page();
         editing = true;
@@ -50,10 +60,16 @@ public final class CommandScreen extends CompactScreen {
             if (name.isBlank() || cmd.isBlank() || cmd.startsWith("/") || (key.isBlank() && slot == 0) || scope.isBlank() || (slot > 0 && wheelPage.isBlank())) {
                 failure = "command_required"; return;
             }
+            try { cmd=MacroPlan.compile(cmd,action,interval).source(); }
+            catch (MacroPlan.Invalid error) {
+                failure="macro_line";
+                syntaxError=t(failure,error.line,t(error.getMessage())).getString();
+                return;
+            }
             if (enabled && model.conflict(key, index)) { failure = "conflict"; return; }
             String target = wheelPage.isBlank() ? "1" : wheelPage.strip();
             if (slot > model.slots()) { failure = "command_hidden"; return; }
-            var e = new Entry(name.strip(), cmd, key, scope, confirm, enabled, target, slot, mode);
+            var e = new Entry(name.strip(), cmd, key, scope, confirm, enabled, target, slot, mode, action, interval);
             int used = model.occupant(target, slot, index);
             if (used >= 0) {
                 if (index < 0 || list.get(index).slot() == 0) { failure = "command_taken"; return; }
@@ -63,7 +79,7 @@ public final class CommandScreen extends CompactScreen {
                     client.setScreen(this);
                     if (!ok) return;
                     list.set(used, new Entry(other.name(), other.command(), other.key(), other.scope(),
-                            other.confirm(), other.enabled(), original.page(), original.slot(), other.mode()));
+                            other.confirm(), other.enabled(), original.page(), original.slot(), other.mode(), other.action(), other.interval()));
                     list.set(index, e);
                     commit(list);
                 }, t("command_swap"), Text.literal(original.name()+" <-> "+other.name())));
@@ -94,7 +110,15 @@ public final class CommandScreen extends CompactScreen {
         int half = (span-4)/2;
         if (editing) {
             var first = field(80, 22, span-80, 48, name, t("name"), v -> { name=v; failure=""; });
-            field(80, 44, span-80, 256, command, t("command"), v -> { command=v; failure=""; });
+            Runnable macro=()->client.setScreen(new MacroEditor(this,command,action,interval));
+            if (command.startsWith("@") || command.contains("\n") || !action.equals("all")) {
+                var summary=t("macro_"+action).getString()+" x"+command.lines().count();
+                if(action.equals("interval")) summary+=" / "+interval+" GT";
+                button(80,44,span-80,Text.literal(summary),macro).setTooltip(Tooltip.of(t("macro")));
+            } else {
+                field(80,44,span-150,256,command,t("command"),v->{command=v;failure="";});
+                button(span-67,44,67,t("macro"),macro).setTooltip(Tooltip.of(t("macro_hint")));
+            }
             setInitialFocus(first);
             capture = button(0, 66, half-61, keyText(), () -> {
                 chord.clear(); recording=true; failure=""; setFocused(null); capture.setMessage(keyText());
@@ -134,7 +158,7 @@ public final class CommandScreen extends CompactScreen {
         for (int n=0; n<rows && page*rows+n<model.entries().size(); n++) {
             int i=page*rows+n, y=42+21*n;
             var e=model.entries().get(i);
-            button(span-95,y,48,t("edit"),()->edit(i)).setTooltip(Tooltip.of(Text.literal("/"+e.command())));
+            button(span-95,y,48,t("edit"),()->edit(i)).setTooltip(Tooltip.of(Text.literal(e.preview())));
             button(span-44,y,44,t("delete"),()->client.setScreen(new ConfirmScreen(ok -> {
                 client.setScreen(this);
                 if (ok) { index=i; save(true); }
@@ -178,8 +202,8 @@ public final class CommandScreen extends CompactScreen {
                     slot>model.slots() ? "command_hidden" :
                     model.occupant(wheelPage.strip(),slot,index)>=0 ?
                             (index>=0 && model.entries().get(index).slot()>0?"command_will_swap":"command_taken") :
-                    !cmd.isBlank() && !CommandKeys.known(cmd) ? "permission" : "command_route";
-            line(ctx,0,129,span,t(note).getString(),note.equals("command_route")||recording?DIM:RED);
+                    !action.equals("type") && !cmd.isBlank() && cmd.lines().anyMatch(c->!c.startsWith("@") && !CommandKeys.known(c)) ? "permission" : "command_route";
+            line(ctx,0,129,span,note.equals("macro_line")?syntaxError:t(note).getString(),note.equals("command_route")||recording?DIM:RED);
             line(ctx,0,142,span,t("storage").getString(),DIM);
         }
     }

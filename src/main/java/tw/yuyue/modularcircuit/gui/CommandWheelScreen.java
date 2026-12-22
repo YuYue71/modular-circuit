@@ -186,7 +186,7 @@ public final class CommandWheelScreen extends Screen {
             boolean details=!enabled || opt.preview;
             line(ctx,fit(opt.names?current.name():"#"+(selected+1),space),0,details?-6:0,GOLD);
             if (details) {
-                String value=enabled?"/"+current.command():tr("inactive");
+                String value=enabled?current.preview():tr("inactive");
                 int length=textRenderer.getWidth(value);
                 int excess=Math.max(0,length-space);
                 if (excess>0) {

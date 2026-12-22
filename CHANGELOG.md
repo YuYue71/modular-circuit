@@ -1,3 +1,12 @@
+# 1.2.0
+
+- Assign multiline command macros to wheel slots and shortcuts. Send all, cycle, pick randomly, fill chat or send at cancellable intervals.
+- Use local waits, bounded repeats, messages and stops in Send all and Interval. Check syntax errors by line, review timing and track progress during waits.
+- Allow 65536 editor characters, 128 active lines and 1024 characters per local message. Server commands retain the 255 character limit.
+- Filter rendered blocks by preset, path or block IDs in a local volume. Hide, isolate or fade blocks without changing interaction.
+- Added item merge search boxes to Entity IDs and live signal previews to the container calculator.
+- Trace charged conductors, directional inputs, QC and rail links. Scan large paths incrementally. The block budget defaults to 512 and accepts up to 2147483647.
+
 # 1.1.0
 
 - Keep entity IDs and their radius independent of block overlays. Preserve piston, QC and path geometry when targeting a block.

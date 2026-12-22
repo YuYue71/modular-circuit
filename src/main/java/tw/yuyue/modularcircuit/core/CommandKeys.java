@@ -15,7 +15,19 @@ import java.util.function.IntSupplier;
 
 public final class CommandKeys implements ToggleFeature, SettingsScreenProvider {
     public record Entry(String name, String command, String key, String scope, boolean confirm, boolean enabled,
-                        String page, int slot, String mode) {
+                        String page, int slot, String mode, String action, int interval) {
+        public Entry(String name, String command, String key, String scope, boolean confirm, boolean enabled,
+                     String page, int slot, String mode) {
+            this(name,command,key,scope,confirm,enabled,page,slot,mode,"all",10);
+        }
+
+        public List<String> lines() { return command.lines().toList(); }
+        public String preview() {
+            String first=lines().get(0);
+            String label=first.startsWith("@")?first:"/"+first;
+            if (action.equals("all") && !command.contains("\n")) return label;
+            return Text.translatable("mc.ui.macro_"+action).getString()+" x"+lines().size()+" "+label;
+        }
         public Entry(String name, String command, String key, String scope, boolean confirm, boolean enabled) {
             this(name, command, key, scope, confirm, enabled, "1", 0, "press");
         }
@@ -24,6 +36,7 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
             // Legacy command files contain only a direct shortcut.
             if (page == null && slot == 0) page = "1";
             if (mode == null) mode = "press";
+            if (action == null) { action="all"; interval=10; }
         }
     }
 
@@ -74,8 +87,10 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
 
     private static boolean valid(Entry e) {
         if (e == null || e.name == null || e.command == null || e.key == null || e.scope == null) return false;
-        if (e.name.isBlank() || e.name.length() > 48 || e.command.isBlank() || e.command.length() > 255
-                || e.command.startsWith("/") || e.command.codePoints().anyMatch(Character::isISOControl)
+        if (e.name.isBlank() || e.name.length() > 48 || e.command.isBlank() || !ACTIONS.contains(e.action) || e.interval<1 || e.interval>72000
+                || e.command.length()>MacroPlan.MAX_INPUT || e.lines().size()>MacroPlan.MAX_LINES || e.command.endsWith("\n") || e.command.contains("\r")
+                || e.lines().stream().anyMatch(c -> c.isBlank() || MacroPlan.tooLong(c) || c.stripLeading().startsWith("/")
+                        || c.codePoints().anyMatch(Character::isISOControl))
                 || e.key.length() > 160 || e.scope.isBlank() || e.slot < 0 || e.slot > 16
                 || e.page == null || e.page.isBlank() || e.page.length() > 24
                 || e.page.codePoints().anyMatch(Character::isISOControl)
@@ -114,6 +129,8 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
         data.add("entries", gson.toJsonTree(list));
         try { store.save(data); }
         catch (Exception error) { return false; }
+        cancel();
+        cursors.clear();
         entries = List.copyOf(list);
         return true;
     }
@@ -155,24 +172,118 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
                 || e.scope.equals("single") && MinecraftClient.getInstance().getServer() != null;
     }
 
+    public static final List<String> ACTIONS = List.of("all","cycle","random","type","interval");
+    private final Map<Entry,Integer> cursors = new HashMap<>();
+    private record Run(Entry entry, MacroPlan plan, net.minecraft.client.world.ClientWorld world,
+                       net.minecraft.client.network.ClientPlayNetworkHandler handler, int index, long due) {}
+    private Run pending;
+    private long clock;
+    private int generation;
+
+    private void notifyPlayer(String key,Object... args) {
+        var player=MinecraftClient.getInstance().player;
+        if (player!=null) player.sendMessage(Text.translatable("mc.ui.macro_"+key,args),true);
+    }
+
+    public void cancel() {
+        generation++;
+        if (pending!=null) {
+            pending=null;
+            notifyPlayer("cancelled");
+        }
+    }
+    public void onDisable() { cancel(); cursors.clear(); }
+
+    private boolean connected(Run run) {
+        var client=MinecraftClient.getInstance();
+        return client.player!=null && client.world==run.world && client.getNetworkHandler()==run.handler
+                && run.handler.getConnection().isOpen() && available(run.entry);
+    }
+
+    public void tick() {
+        if (MinecraftClient.getInstance().isPaused()) return;
+        clock++;
+        if (pending==null) return;
+        if (!connected(pending)) { cancel(); return; }
+        long left=pending.due-clock;
+        if (left>0 && (left<=20 || left%5==0))
+            notifyPlayer("remaining",pending.index,pending.plan.steps().size(),left);
+        if (clock>=pending.due) {
+            var run=pending;
+            pending=null;
+            send(run);
+        }
+    }
+
+    private void send(Run run) {
+        var entry=run.entry;
+        int session=generation;
+        var steps=run.plan.steps();
+        for (int i=run.index;i<steps.size();i++) {
+            if (generation!=session || !connected(run)) return;
+            var step=steps.get(i);
+            switch(step.kind()) {
+                case MESSAGE -> MinecraftClient.getInstance().player.sendMessage(Text.literal(step.text()),false);
+                case COMMAND -> run.handler.sendChatCommand(step.text());
+                case STOP -> { return; }
+                case WAIT -> {}
+            }
+            if (generation!=session || !connected(run)) return;
+            if (entry.action.equals("cycle"))
+                cursors.put(entry,cursors.getOrDefault(entry,0)+1);
+            if (step.ticks()>0) {
+                pending=new Run(entry,run.plan,run.world,run.handler,i+1,clock+step.ticks());
+                notifyPlayer("remaining",i+1,steps.size(),step.ticks());
+                return;
+            }
+        }
+        if (steps.size()>1 || run.plan.totalTicks()>0)
+            notifyPlayer("done",steps.size());
+    }
+
     public boolean invoke(Entry e) {
         var client = MinecraftClient.getInstance();
         var world = client.world;
         var handler = client.getNetworkHandler();
-        if (world == null || handler == null || !handler.getConnection().isOpen() || !available(e)) return false;
-        Runnable send = () -> {
-            if (client.world == world && client.getNetworkHandler() == handler && handler.getConnection().isOpen() && available(e))
-                handler.sendChatCommand(e.command);
+        if (world==null || handler==null || !handler.getConnection().isOpen() || !available(e)) return false;
+        if (pending!=null) {
+            if (pending.entry.equals(e)) cancel();
+            else notifyPlayer("busy",pending.entry.name);
+            return true;
+        }
+        MacroPlan plan;
+        try { plan=MacroPlan.compile(e.command,e.action,e.interval); }
+        catch (MacroPlan.Invalid error) {
+            notifyPlayer("line",error.line,Text.translatable("mc.ui."+error.getMessage()));
+            return true;
+        }
+        var commands=plan.source().lines().toList();
+        if (e.action.equals("type")) {
+            client.setScreen(new net.minecraft.client.gui.screen.ChatScreen("/"+commands.get(0)));
+            return true;
+        }
+        List<String> selected=switch(e.action) {
+            case "cycle" -> List.of(commands.get(Math.floorMod(cursors.getOrDefault(e,0),commands.size())));
+            case "random" -> List.of(commands.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(commands.size())));
+            default -> commands;
         };
-        boolean available = known(e.command);
-        if (!e.confirm && available) send.run();
+        if (e.action.equals("cycle") || e.action.equals("random")) plan=MacroPlan.compile(selected.get(0),e.action,e.interval);
+        var run=new Run(e,plan,world,handler,0,0);
+        boolean unknown=plan.steps().stream().anyMatch(s->s.kind()==MacroPlan.Kind.COMMAND && !known(s.text()));
+        if (!e.confirm && !unknown) send(run);
         else {
-            var prompt = Text.literal("/" + e.command);
-            if (!available) prompt.append("\n").append(Text.translatable("mc.ui.permission"));
-            client.setScreen(new ConfirmScreen(ok -> {
-                client.setScreen(null);
-                if (ok) send.run();
-            }, Text.translatable("mc.ui.run", e.name), prompt));
+            int session=generation;
+            Runnable accept=()->{ if(session==generation && pending==null) send(run); };
+            if (selected.size()>1 || selected.get(0).startsWith("@")) {
+                client.setScreen(new tw.yuyue.modularcircuit.gui.MacroReview(e,plan,unknown,accept));
+            } else {
+                var prompt=Text.literal("/"+selected.get(0));
+                if (unknown) prompt.append("\n").append(Text.translatable("mc.ui.permission"));
+                client.setScreen(new ConfirmScreen(ok -> {
+                    client.setScreen(null);
+                    if (ok) accept.run();
+                },Text.translatable("mc.ui.run",e.name),prompt));
+            }
         }
         return true;
     }

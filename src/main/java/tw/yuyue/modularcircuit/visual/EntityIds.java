@@ -8,6 +8,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import tw.yuyue.modularcircuit.api.HudRenderer;
 import tw.yuyue.modularcircuit.api.Setting;
 import static tw.yuyue.modularcircuit.api.Setting.*;
@@ -15,6 +16,7 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 final class EntityIds extends Visuals.Overlay implements HudRenderer {
     private final Setting<String> filter=choice("filter","all","all","items","other");
     private final Setting<Boolean> group=bool("group",true), phase=bool("phase",false);
+    private final Setting<Boolean> mergeRange=bool("merge_range",false);
     private final Setting<String> only=choice("only","all","all","g0","g1","g2","g3");
     private final Setting<Boolean> names=bool("names",false), counts=bool("counts",true),
             self=bool("self",true);
@@ -29,7 +31,7 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
     private final Map<BlockPos,Integer> rows=new HashMap<>();
 
     EntityIds() {
-        options.addAll(List.of(filter,group,only,phase,names,counts,self,radius,opacity,xray,background));
+        options.addAll(List.of(filter,group,only,phase,mergeRange,names,counts,self,radius,opacity,xray,background));
     }
     public String id() { return "entity_ids"; }
     public void onDisable() {
@@ -84,7 +86,7 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
             if (names.get()) text+=" "+client.player.getType().getName().getString();
             tags.add(new Tag(client.player,text,0x82efff));
         }
-        for (var e:world.getOtherEntities(client.player, net.minecraft.util.math.Box.of(camera.getPos(), 2*range, 2*range, 2*range))) {
+        for (var e:world.getOtherEntities(client.player, Box.of(camera.getPos(), 2*range, 2*range, 2*range))) {
             if (e.isRemoved() || e.squaredDistanceTo(camera.getPos())>max) continue;
             int id=e.getId();
             if (e instanceof ItemEntity drop) {
@@ -114,13 +116,24 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         requestPhases(client,requests);
     }
 
+    // Vanilla tryMerge queries intersecting hitboxes. Ownership and timers may be server-only.
+    static Box mergeBounds(ItemEntity drop, float delta) {
+        var stack=drop.getStack();
+        if (!drop.isAlive() || stack.isEmpty() || stack.getCount()>=stack.getMaxCount()) return null;
+        return drop.getBoundingBox().expand(.5,0,.5).offset(drop.getLerpedPos(delta).subtract(drop.getPos()));
+    }
+
     void draw(WorldRenderContext ctx,Painter p) {
         rows.clear();
         for (var tag:tags) {
             var e=tag.entity;
             if (e.isRemoved() || e.getWorld()!=ctx.world()
-                    || e==ctx.camera().getFocusedEntity() && !ctx.camera().isThirdPerson()
-                    || !ctx.frustum().isVisible(e.getBoundingBox().expand(.5))) continue;
+                    || e==ctx.camera().getFocusedEntity() && !ctx.camera().isThirdPerson()) continue;
+            if (mergeRange.get() && e instanceof ItemEntity drop) {
+                var bounds=mergeBounds(drop,ctx.tickDelta());
+                if (bounds!=null && ctx.frustum().isVisible(bounds)) p.entityBox(bounds,tag.color);
+            }
+            if (!ctx.frustum().isVisible(e.getBoundingBox().expand(.5))) continue;
             var anchor=e.getLerpedPos(ctx.tickDelta()).add(0,e.getHeight()+(e instanceof ItemEntity?.64:.24),0);
             int row=rows.merge(BlockPos.ofFloored(anchor),1,Integer::sum)-1;
             p.entityLabel(anchor,row,tag.text,tag.color);

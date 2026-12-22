@@ -51,6 +51,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
         Features.register(manager, commands);
+        tw.yuyue.modularcircuit.calculator.ContainerCalculator.registerPreview(manager);
         display.register(manager);
         manager.setScreenListener(() -> {
             tool = MinecraftClient.getInstance().currentScreen;
@@ -67,11 +68,15 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         });
         InputEventHandler.getKeybindManager().registerKeybindProvider(this);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
-            dispatcher.register(literal("modularcircuit").executes(ctx -> {
+            dispatcher.register(literal("modularcircuit").then(literal("cancel").executes(ctx -> {
+                commands.cancel();
+                return 1;
+            })).executes(ctx -> {
                 pendingMenu = true;
                 return 1;
             })));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
+            commands.onDisable();
             Sequences.clear();
             display.clear();
             Scope.clear();

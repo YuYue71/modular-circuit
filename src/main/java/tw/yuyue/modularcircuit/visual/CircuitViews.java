@@ -19,7 +19,9 @@ public final class CircuitViews {
     private CircuitViews() {}
     public static void register(FeatureRegistrar r) {
         var priority=new Priority();
-        r.register(new SignalPath(new LocalOrder(priority)));
+        var path=new SignalPath(new LocalOrder(priority));
+        r.register(path);
+        r.register(new SelectiveRendering(path));
         r.register(priority);
     }
     static String tr(String key) { return I18n.translate("mc.ui.circuit_"+key); }

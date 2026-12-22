@@ -291,6 +291,12 @@ public final class FeatureManager implements FeatureRegistrar {
         }
         migrateQc(entries);
         migrateOrder(entries);
+        // Old versions serialized the default cap even when the user never edited it.
+        if (registry.containsKey("selective_render") && !entries.has("selective_render")
+                && entries.get("signal_path") instanceof JsonObject path
+                && path.get("settings") instanceof JsonObject previous && previous.get("budget") instanceof JsonPrimitive limit
+                && limit.getAsString().equals("256"))
+            previous.remove("budget");
         if (registry.containsKey("sequence_replay") && entries.get("sequence_record") instanceof JsonObject old) {
             JsonObject merged=child(entries,"sequence_replay");
             if (text(merged,"hotkey","").isBlank() && !text(old,"hotkey","").isBlank()) {
