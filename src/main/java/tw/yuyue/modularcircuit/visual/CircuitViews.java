@@ -23,6 +23,8 @@ public final class CircuitViews {
         r.register(path);
         r.register(new SelectiveRendering(path));
         r.register(priority);
+        r.register(new BlockHighlight(path));
+        new Markers().register(r);
     }
     static String tr(String key) { return I18n.translate("mc.ui.circuit_"+key); }
     private static final int GOLD=0xffda75, CYAN=0x67efdf;
@@ -81,7 +83,7 @@ public final class CircuitViews {
     }
 
     static final class LocalOrder {
-        final Setting<Boolean> local=bool("local",false), xray=bool("local_xray",false);
+        final Setting<Boolean> local=bool("local",true), xray=bool("local_xray",true);
         final Setting<Integer> opacity=integer("local_opacity",95,10,100),
                 background=integer("local_background",47,0,100);
         final Setting<Boolean> measured=bool("measured",true), arrows=bool("local_arrows",true);

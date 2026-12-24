@@ -22,8 +22,14 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
             blocked = bool("blocked", true), summary = bool("summary", true), xray = bool("xray", true);
     private final Setting<Integer> opacity = integer("opacity", 60, 10, 100),
                 background = integer("background", 47, 0, 100);
-    private final List<Setting<?>> settings = List.of(moved, linked, destinations, broken,
-            blocked, summary, opacity, xray, background);
+    private final FrameStyle style = FrameStyle.create("piston_preview");
+    private final List<Setting<?>> settings = withStyle(List.of(moved, linked, destinations, broken,
+            blocked, summary, opacity, xray, background));
+    private List<Setting<?>> withStyle(List<Setting<?>> own) {
+        var list = new java.util.ArrayList<Setting<?>>(own);
+        list.addAll(style.settings());
+        return List.copyOf(list);
+    }
 
     public String id() { return "piston_preview"; }
     public String category() { return "visual"; }

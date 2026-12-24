@@ -13,6 +13,6 @@ abstract class SodiumFilterMixin {
     @ModifyReturnValue(method={"getBlockState(III)Lnet/minecraft/block/BlockState;",
             "getBlockState(III)Lnet/minecraft/class_2680;"}, at=@At("RETURN"), remap=false, require=0)
     private BlockState modularCircuit$filter(BlockState state, int x, int y, int z) {
-        return SelectiveRendering.filter(state,x,y,z);
+        return SelectiveRendering.filter((net.minecraft.world.BlockView)(Object)this,state,x,y,z);
     }
 }

@@ -13,7 +13,7 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 /** Directed topology, not an event simulator. Stop solid-to-solid propagation. */
 final class SignalPath extends Visuals.Overlay {
     private final Setting<String> direction=choice("direction","reverse","forward","reverse");
-    private final Setting<Integer> budget=integer("budget",512,8,Integer.MAX_VALUE);
+    private final Setting<Integer> budget=integer("budget",65535,8,Integer.MAX_VALUE);
     private final Setting<Boolean> active=bool("live",true), values=bool("values",true),
             arrows=bool("arrows",true), loops=bool("loops",true);
     private final Setting<Boolean> order=bool("order",true);

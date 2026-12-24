@@ -26,6 +26,17 @@ public final class Visuals {
         registrar.register(new EntityIds());
     }
 
+    /** 1.4 and 1.5 views, registered after the older entries so existing menu order stays put. */
+    public static void registerEnvironment(FeatureRegistrar registrar) {
+        Environment.register(registrar);
+        ScreenFilters.register(registrar);
+        ItemViews.register(registrar);
+        Predictions.register(registrar);
+        var legend = new OverlayLegend();
+        registrar.register(legend);
+        registrar.register(legend.solo);
+    }
+
     public static boolean sharedRange(Feature f) { return f instanceof Nearby; }
 
     static BlockPos target() {
@@ -35,20 +46,33 @@ public final class Visuals {
 
     abstract static class Overlay implements ToggleFeature, WorldRenderer {
         final Setting<Boolean> xray = bool("xray", switch (id()) {
-            case "signal", "qc", "comparator", "signal_path", "tick_priority" -> true;
+            case "signal", "qc", "comparator", "signal_path", "tick_priority", "block_highlight",
+                    "compass", "entity_ids", "marker", "structure_scan", "explosion_preview", "motion_vectors" -> true;
             default -> false;
         });
         final Setting<Integer> opacity = integer("opacity", switch (id()) {
             case "compass" -> 60;
             case "signal", "delay", "comparator" -> 70;
             case "power", "qc" -> 45;
+            case "motion_vectors" -> 60;
             default -> 95;
         }, 10, 100),
-                background = integer("background", 47, 0, 100);
+                background = integer("background", id().equals("motion_vectors") ? 20 : 47, 0, 100);
         final List<Setting<?>> options = new ArrayList<>();
+        final FrameStyle style = FrameStyle.forOverlay(id());
+        private List<Setting<?>> all;
         public String category() { return "visual"; }
         public boolean requiresWorld() { return true; }
-        public List<Setting<?>> settings() { return options; }
+        /** The feature's own options, then its frame and color settings. */
+        public List<Setting<?>> settings() {
+            if (style == null) return options;
+            if (all == null || all.size() != options.size() + style.settings().size()) {
+                var list = new ArrayList<Setting<?>>(options);
+                list.addAll(style.settings());
+                all = List.copyOf(list);
+            }
+            return all;
+        }
         public void renderWorld(WorldRenderContext ctx) {
             if (MinecraftClient.getInstance().options.hudHidden) return;
             try (var painter = new Painter(ctx, xray.get(), opacity.get(), background.get())) { painter.layer=id(); draw(ctx, painter); }

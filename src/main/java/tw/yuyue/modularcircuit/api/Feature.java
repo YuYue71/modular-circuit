@@ -5,7 +5,10 @@ import java.util.List;
 /** Register once before loading settings. Keep ids and setting objects stable. */
 public sealed interface Feature permits ActionFeature, ContinuousFeature {
     String id();
+    /** Rendering belongs to visual. Changes to vanilla gameplay belong to fixes. */
     String category();
+    /** Secondary section for features registered under other. */
+    default String subcategory() { return "system"; }
     /** Nested shortcuts retain their own configuration and key conflict checks. */
     default boolean listed() { return true; }
     default String parentId() { return ""; }

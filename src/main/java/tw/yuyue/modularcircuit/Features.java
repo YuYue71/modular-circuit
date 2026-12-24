@@ -25,6 +25,11 @@ final class Features {
         LogicTools.register(registrar);
         tw.yuyue.modularcircuit.visual.CircuitViews.register(registrar);
         tw.yuyue.modularcircuit.sequence.Sequences.register(registrar);
+        registrar.register(new tw.yuyue.modularcircuit.visual.EventTrace());
         registrar.register(new tw.yuyue.modularcircuit.visual.Scope(timing));
+        Visuals.registerEnvironment(registrar);
+        tw.yuyue.modularcircuit.play.Protection.register(registrar);
+        tw.yuyue.modularcircuit.play.Gear.register(registrar);
+        tw.yuyue.modularcircuit.play.Movement.register(registrar);
     }
 }

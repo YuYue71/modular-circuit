@@ -15,7 +15,7 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 /** One frame collects labels across independently toggled overlays. Never changes sampler state. */
 public final class VisualDisplay implements ToggleFeature {
     private final Setting<String> view=choice("view","smart","smart","custom");
-    private final Setting<String> range=choice("range","focus","focus","target","compact");
+    private final Setting<String> range=choice("range","target","focus","target","compact");
     private boolean enabled;
     private final Setting<Integer> near=integer("near",4,1,32), far=integer("far",12,1,128);
     private final Setting<String> placement=choice("placement","hotbar","hotbar","right","world");
@@ -32,10 +32,10 @@ public final class VisualDisplay implements ToggleFeature {
     private final Set<BlockPos> pins=new LinkedHashSet<>();
     private final List<Mark> queue=new ArrayList<>(), panel=new ArrayList<>();
     private final Set<BlockPos> prior=new HashSet<>();
-    private record Shape(BlockPos pos,Direction arrow,int color,int alpha) {}
+    private record Shape(BlockPos pos,Direction arrow,int color,int alpha,String layer) {}
     private final List<Shape> solids=new ArrayList<>();
-    static void depthShape(BlockPos p,Direction arrow,int rgb,int alpha) {
-        frame.solids.add(new Shape(p,arrow,rgb,alpha));
+    static void depthShape(BlockPos p,Direction arrow,int rgb,int alpha,String layer) {
+        frame.solids.add(new Shape(p,arrow,rgb,alpha,layer));
     }
     private final List<Rect> occupied=new ArrayList<>();
     private FeatureManager manager;
@@ -168,7 +168,6 @@ public final class VisualDisplay implements ToggleFeature {
         occupied.clear();
         solids.clear();
         frame=this;
-        if (full()) return;
         var window=MinecraftClient.getInstance().getWindow();
         width=window.getScaledWidth();
         height=window.getScaledHeight();
@@ -241,14 +240,35 @@ public final class VisualDisplay implements ToggleFeature {
     }
     private final Map<BlockPos,String> values=new HashMap<>();
     // Use scaled screen coordinates so GUI scale and FOV changes are picked up every frame.
+    // Entity and marker names can overlap even when their anchors occupy different blocks.
+    static boolean placeLabel(Matrix4f matrix,float scale,String text) {
+        var f=frame;
+        if(f==null) return true;
+        for(int step=0;step<8;step++) {
+            var rect=f.project(matrix,scale,text);
+            if(rect==null) return false;
+            boolean free=true;
+            for(var used:f.occupied) if(rect.overlaps(used)) { free=false;break; }
+            if(free) {
+                if(f.occupied.size()<512) f.occupied.add(rect);
+                return true;
+            }
+            matrix.translate(0,scale*15,0);
+        }
+        return false;
+    }
+
     private Rect project(Mark mark) {
-        var mat=new Matrix4f(projection).mul(mark.matrix);
+        return project(mark.matrix,mark.scale,mark.text);
+    }
+    private Rect project(Matrix4f matrix,float scale,String text) {
+        var mat=new Matrix4f(projection).mul(matrix);
         var center=mat.transform(new Vector4f(0,0,0,1));
         if (center.w<=0 || Math.abs(center.z)>center.w) return null;
         float x=(center.x/center.w+1)*width/2, y=(1-center.y/center.w)*height/2;
-        float half=MinecraftClient.getInstance().textRenderer.getWidth(mark.text)/2f+1;
-        float w=Math.abs(mat.m00()*mark.scale*half/center.w)*width/2+1;
-        float h=Math.abs(mat.m11()*mark.scale*6/center.w)*height/2+1;
+        float half=MinecraftClient.getInstance().textRenderer.getWidth(text)/2f+1;
+        float w=Math.abs(mat.m00()*scale*half/center.w)*width/2+1;
+        float h=Math.abs(mat.m11()*scale*6/center.w)*height/2+1;
         return x+w<0 || x-w>width || y+h<0 || y-h>height?null:new Rect(x,y,w,h);
     }
     private void layout() {
@@ -304,7 +324,7 @@ public final class VisualDisplay implements ToggleFeature {
     public void finish() {
         try {
             if (!solids.isEmpty()) try (var painter=new Painter(ctx,false,100,0)) {
-                for (var s:solids) painter.shape(s.pos,s.arrow,s.color,s.alpha);
+                for (var s:solids) { painter.layer=s.layer; painter.shape(s.pos,s.arrow,s.color,s.alpha); }
             }
             if (!pins.isEmpty()) try (var painter=new Painter(ctx,false,90,0)) {
                 for (var pos:pins) if (ctx.world().isChunkLoaded(pos)) painter.box(pos,0xffca58);

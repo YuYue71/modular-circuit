@@ -44,11 +44,13 @@ public abstract class CompactScreen extends Screen {
         ctx.drawTextWithShadow(textRenderer, text, left+x, top+y, color);
     }
 
+    protected int titleWidth() { return span; }
+
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
         if (client.world == null) super.renderBackground(ctx, mx, my, delta);
         ctx.fill(0, 0, width, height, 0x99000000);
         ctx.fill(left-6, top, left+span+6, height-top, 0xdb101a25);
-        line(ctx, 0, 6, span, title.getString(), GOLD);
+        line(ctx, 0, 6, titleWidth(), title.getString(), GOLD);
     }
 
     @Override public void close() { client.setScreen(parent); }

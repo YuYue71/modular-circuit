@@ -1,3 +1,55 @@
+# 1.5.1
+
+- Add movement fixes: creative-style flight, elytra cruise control, riptide boost, riptide without water and knockback control. They run client-side on any server. Client-side flight needs `allow-flight=true` on that server.
+- Add the optional server component `modular-circuit-<version>-server.jar`. Rules in `config/modular_circuit/server.json` allow each feature for `all`, `op` (default) or `off`, and refused features turn off. Singleplayer hosts are always allowed.
+- Add auto elytra, choose the items that mine through entities, set sound volumes by group with a recent sound ID list, show your own speed in motion vectors, and allow gamma up to 100000%.
+- Light levels use small squares with the level inside. Fluid arrows are thicker and sit on the surface. Tunnel scans reach 128 blocks across and 256-block tunnels. Fullbright is now Gamma override.
+- Add frame shapes (full, dashed, corners, translucent fill, inset) and colors (original, custom, flashing RGB cycle) with an optional glow to every overlay that draws frames, an overlay legend and a Solo view key that cycles through the drawing overlays.
+- Fluid arrows lie flat on the surface in the signal path arrow style. Your own speed in motion vectors moves beside the right end of the hotbar with adjustable position, size and opacity.
+- New defaults for the new features follow the author's tested settings, for example light numbers and safe spots, fluid levels, 48-block tunnel scans, enderman look-away and a faster elytra cruise. All toggles still start off.
+- Fix light and fluid numbers hidden by the overlay range filter, and enderman look-away doing nothing while the mouse moved.
+- Share movement, rotation, offhand and click inputs between features so only one feature controls each at a time.
+
+# 1.5.0
+
+- Add projectile trajectories with real flight traces, falling block landings, explosion previews with certain and possible blocks, and motion vectors.
+
+# 1.4.2
+
+- Add tooltip stack ratio and container comparator signal, container item highlights, offhand swap, elytra / chestplate swap and auto totem.
+
+# 1.4.1
+
+- Add fullbright, hidden screen effects, boss bar stacking and name hiding.
+
+# 1.4.0
+
+- Add mob spawn light levels, sculk sensor ranges with vibration paths, fluid flow and tunnel and hole scans.
+
+# 1.3.2
+
+- Add interaction guard with a hold bypass, mine through entities, place on liquids, rotation lock with a hold unlock, enderman stare guard and sound filter.
+
+# 1.3.1
+
+- Add seven groups under Other for features registered there and keep all rendering controls in Visuals.
+- Add combined block filters, storage counts, entity outlines, tracers, owner IDs and per-dimension markers. Entity IDs is now Entity info.
+- Block highlights show through blocks by default, reach up to 255 blocks with section scans and keep up to 8192 nearest boxes.
+- Add an all-ores preset, unlimited loaded-chunk filtering and an exposed-only option to selective rendering.
+- Rename features to describe what they do, for example Block render filter, Signal path tracer, Overlay controls and Command shortcuts & macros. Feature IDs and saved settings are unchanged.
+- Show help text as bullet lists.
+- New defaults: selective rendering uses Unlimited, the signal path budget is 65535, entity info shows outlines, names, phases and distances within 128 blocks, and compass, entity and marker overlays show through blocks. Saved settings keep their values. All toggles still start off.
+
+# 1.3.0
+
+- Add a scope event timeline with per-tick order, nested callbacks, block events, channel filters and bookmarks.
+- Add optional edge, pulse and idle alerts. Keep client samples, integrated server events and opt-in Carpet TIS microTiming text separate.
+
+# 1.2.1
+
+- Selective rendering now follows the player's block position by default. Choose a fixed activation point or two corners to keep a stationary region.
+- Skip unchanged mesh sections when moving the radius and discard translucent faces outside the new region.
+
 # 1.2.0
 
 - Assign multiline command macros to wheel slots and shortcuts. Send all, cycle, pick randomly, fill chat or send at cancellable intervals.

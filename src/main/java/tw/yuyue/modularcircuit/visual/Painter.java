@@ -34,6 +34,10 @@ final class Painter implements AutoCloseable {
     private final boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
     private boolean shapes;
     String layer = "";
+    private String styleLayer;
+    private FrameStyle style;
+    /** Spatial seed for the rainbow color of the shape being drawn. */
+    private double phase;
 
     Painter(WorldRenderContext context, boolean xray, int opacity, int background) {
         camera = context.camera();
@@ -83,7 +87,21 @@ final class Painter implements AutoCloseable {
         m.rotate(camera.getRotation()).rotateY(2 * HALF_PI)
                 .translate(0, line * .194f, 0);
         if (VisualDisplay.full()) write(m, .016f, text, rgb);
-        else VisualDisplay.collect(pos,m,.016f,text,rgb,alpha,backgroundAlpha,xray,layer);
+        else VisualDisplay.collect(pos,m,.016f,text,rgb,dimmed(alpha),dimmed(backgroundAlpha),xray,layer);
+    }
+
+    /** Text lying flat and facing up at a point, drawn directly without the overlay-controls range filter. */
+    void flat(Vec3d at, String text, int rgb, float width) {
+        var eye = camera.getPos();
+        var m = new Matrix4f(view).translate((float) (at.x - eye.x), (float) (at.y - eye.y), (float) (at.z - eye.z)).rotateX(-HALF_PI);
+        write(m, Math.min(.03f, width / Math.max(1, font.getWidth(text))), text, rgb);
+    }
+
+    /** Camera-facing text at a point, drawn directly without the overlay-controls range filter. */
+    void tag(Vec3d at, String text, int rgb) {
+        var eye = camera.getPos();
+        write(new Matrix4f(view).translate((float) (at.x - eye.x), (float) (at.y - eye.y), (float) (at.z - eye.z))
+                .rotate(camera.getRotation()).rotateY(2 * HALF_PI), .016f, text, rgb);
     }
 
     void entityLabel(Vec3d anchor, int row, String text, int rgb) {
@@ -91,11 +109,26 @@ final class Painter implements AutoCloseable {
         var m=new Matrix4f(view).translate((float)(anchor.x-eye.x),(float)(anchor.y-eye.y),(float)(anchor.z-eye.z))
                 .rotate(camera.getRotation()).rotateY(2*HALF_PI).translate(0,row*.215f,0);
         // Entity labels stay on their interpolated anchors, independent of block HUD placement.
-        write(m,.018f,text,rgb);
+        if(VisualDisplay.placeLabel(m,.018f,text)) write(m,.018f,text,rgb);
     }
 
     private void write(Matrix4f m, float scale, String text, int rgb) {
-        write(m,scale,text,rgb,alpha,backgroundAlpha);
+        write(m,scale,text,rgb,dimmed(alpha),dimmed(backgroundAlpha));
+    }
+
+    private FrameStyle style() {
+        if (!java.util.Objects.equals(styleLayer, layer)) { styleLayer = layer; style = FrameStyle.of(layer); }
+        return style;
+    }
+
+    private FrameStyle.Frame frame() {
+        var st = style();
+        return st == null ? FrameStyle.Frame.FULL : st.frame();
+    }
+
+    /** Solo mode keeps one layer at full strength and fades the rest. */
+    private int dimmed(int a) {
+        return style() == null ? a : (int) (a * FrameStyle.dim(layer));
     }
 
     void write(Matrix4f m,float scale,String text,int rgb,int opacity,int backgroundAlpha) {
@@ -115,7 +148,102 @@ final class Painter implements AutoCloseable {
         else arrow(pos,direction,rgb);
     }
 
+    // Build a camera-facing strip in camera-relative coordinates, in the same batch as boxes.
+    void line(Vec3d from,Vec3d to,int rgb) { line(from,to,rgb,1); }
+
+    /** Width is a multiple of the default screen-constant strip. */
+    void line(Vec3d from,Vec3d to,int rgb,double width) {
+        var a=from.subtract(camera.getPos());
+        var b=to.subtract(camera.getPos());
+        var normal=a.crossProduct(b);
+        if(normal.lengthSquared()<1e-16) return;
+        var unit=normal.normalize();
+        beginShapes();
+        int tint=color(rgb);
+        var st=style();
+        if (st!=null && st.glows()) {
+            // Soft halo first: two wider strips that fade out, then a brightened core on top.
+            strip(a,b,unit,width*5,faded(tint,.14));
+            strip(a,b,unit,width*2.6,faded(tint,.32));
+            tint=(tint&0xff000000)|FrameStyle.core(tint&0xffffff);
+        }
+        strip(a,b,unit,width,tint);
+    }
+
+    private void strip(Vec3d a,Vec3d b,Vec3d unit,double width,int tint) {
+        var start=unit.multiply(Math.max(.0001,a.length()*.0016*width));
+        var end=unit.multiply(Math.max(.0001,b.length()*.0016*width));
+        vertex(a.add(start),tint);
+        vertex(b.add(end),tint);
+        vertex(b.subtract(end),tint);
+        vertex(a.subtract(start),tint);
+    }
+
+    private static int faded(int argb,double k) {
+        return ((int)((argb>>>24)*k)<<24)|(argb&0xffffff);
+    }
+
+    private boolean glowing() { var st=style(); return st!=null && st.glows(); }
+
+    private void vertex(Vec3d v,int tint) {
+        SHAPES.vertex(view,(float)v.x,(float)v.y,(float)v.z).color(tint).next();
+    }
+
+    void outline(Box bounds,int rgb) {
+        phase=bounds.minX+bounds.minY+bounds.minZ;
+        switch (frame()) {
+            case DASHED -> edges(bounds,rgb,1);
+            case CORNERS -> edges(bounds,rgb,2);
+            case FILL -> { fill(bounds,rgb); edges(bounds,rgb,0); }
+            case INSET -> {
+                // A one-block frame shrinks to 7/16: between a structure void (6/16) and a head (8/16).
+                double k=Math.min(bounds.getLengthX(),Math.min(bounds.getLengthY(),bounds.getLengthZ()))*(9/32.0);
+                edges(bounds.contract(k),rgb,0);
+            }
+            default -> edges(bounds,rgb,0);
+        }
+    }
+
+    /** 0 draws whole edges, 1 dashes, 2 only the corner thirds. */
+    private void edges(Box bounds,int rgb,int kind) {
+        for(int i=0;i<8;i++) {
+            var a=new Vec3d((i&1)==0?bounds.minX:bounds.maxX,(i&2)==0?bounds.minY:bounds.maxY,
+                    (i&4)==0?bounds.minZ:bounds.maxZ);
+            if((i&1)==0) edge(a,new Vec3d(bounds.getLengthX(),0,0),rgb,kind);
+            if((i&2)==0) edge(a,new Vec3d(0,bounds.getLengthY(),0),rgb,kind);
+            if((i&4)==0) edge(a,new Vec3d(0,0,bounds.getLengthZ()),rgb,kind);
+        }
+    }
+
+    private void edge(Vec3d a,Vec3d d,int rgb,int kind) {
+        double length=d.length();
+        if (kind==0 || length<1e-6) { line(a,a.add(d),rgb); return; }
+        if (kind==1) {
+            int n=Math.max(2,(int)Math.round(length/.25));
+            for (int i=0;i<n;i++) line(a.add(d.multiply(i/(double)n)),a.add(d.multiply((i+.55)/n)),rgb,1.3);
+            return;
+        }
+        double piece=Math.min(.3,length*.28)/length;
+        line(a,a.add(d.multiply(piece)),rgb,1.6);
+        line(a.add(d.multiply(1-piece)),a.add(d),rgb,1.6);
+    }
+
+    /** Translucent faces at a third of the frame alpha. */
+    private void fill(Box b,int rgb) {
+        int tint=color(rgb), argb=((tint>>>24)*3/10<<24)|(tint&0xffffff);
+        var e=camera.getPos();
+        double x0=b.minX-e.x,y0=b.minY-e.y,z0=b.minZ-e.z,x1=b.maxX-e.x,y1=b.maxY-e.y,z1=b.maxZ-e.z;
+        beginShapes();
+        double[][] faces={
+            {x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1},{x0,y1,z0, x0,y1,z1, x1,y1,z1, x1,y1,z0},
+            {x0,y0,z0, x0,y1,z0, x1,y1,z0, x1,y0,z0},{x0,y0,z1, x1,y0,z1, x1,y1,z1, x0,y1,z1},
+            {x0,y0,z0, x0,y0,z1, x0,y1,z1, x0,y1,z0},{x1,y0,z0, x1,y1,z0, x1,y1,z1, x1,y0,z1}};
+        for (var f:faces) for (int i=0;i<12;i+=3) vertex(new Vec3d(f[i],f[i+1],f[i+2]),argb);
+    }
+
     void entityBox(Box bounds, int rgb) {
+        if (frame() != FrameStyle.Frame.FULL) { outline(bounds, rgb); return; }
+        phase = bounds.minX + bounds.minY + bounds.minZ;
         var center = bounds.getCenter().subtract(camera.getPos());
         float x = (float) bounds.getLengthX() / 2, y = (float) bounds.getLengthY() / 2,
                 z = (float) bounds.getLengthZ() / 2;
@@ -123,7 +251,27 @@ final class Painter implements AutoCloseable {
             var axis = side.getAxis();
             var m = new Matrix4f(view).translate((float) center.x, (float) center.y, (float) center.z);
             plane(m, side, axis == Direction.Axis.X ? x : axis == Direction.Axis.Y ? y : z);
-            border(m, axis == Direction.Axis.X ? z : x, axis == Direction.Axis.Y ? z : y, .015f, rgb);
+            float bw = axis == Direction.Axis.X ? z : x, bh = axis == Direction.Axis.Y ? z : y;
+            if (glowing()) glowBorder(new Matrix4f(m), bw, bh, .015f, rgb);
+            boost = glowing();
+            border(m, bw, bh, .015f, rgb);
+            boost = false;
+        }
+    }
+
+    /** Two wider faint borders under a quad frame, the halo of the glow. */
+    private void glowBorder(Matrix4f m, float w, float h, float thickness, int rgb) {
+        int tint = color(rgb);
+        for (float[] layer : new float[][]{{thickness * 5, .14f}, {thickness * 2.6f, .32f}}) {
+            float grow = (layer[0] - thickness) / 2;
+            var copy = new Matrix4f(m);
+            int argb = faded(tint, layer[1]);
+            float ww = w + grow, hh = h + grow, t = layer[0];
+            for (int i = 0; i < 4; i++) {
+                coloredQuad(copy, -ww, hh, -ww, hh - t, ww - t, hh - t, ww - t, hh, argb);
+                copy.rotateZ(HALF_PI);
+                float swap = hh; hh = ww; ww = swap;
+            }
         }
     }
 
@@ -140,20 +288,26 @@ final class Painter implements AutoCloseable {
     void box(BlockPos pos, int rgb) {
         // Range is applied to the source block. A preview can extend beyond it.
         if (xray && !VisualDisplay.allowXray(pos)) {
-            VisualDisplay.depthShape(pos,null,rgb,alpha);
+            VisualDisplay.depthShape(pos,null,rgb,alpha,layer);
             return;
         }
+        if (frame() != FrameStyle.Frame.FULL) { outline(new Box(pos).expand(.003), rgb); return; }
+        phase = pos.getX() + pos.getY() + pos.getZ();
+        if (glowing()) for (Direction side : SIDES) glowBorder(plane(pos, side, .503f), .503f, .503f, .025f, rgb);
+        boost = glowing();
         for (Direction side : SIDES) {
             border(plane(pos, side, .503f), .503f, .503f, .025f, rgb);
         }
+        boost = false;
     }
 
     // Put an inward arrow on each parallel surface so a solid receiving block cannot hide its source.
     void arrow(BlockPos target, Direction towardSource, int rgb) {
         if (xray && !VisualDisplay.allowXray(target)) {
-            VisualDisplay.depthShape(target,towardSource,rgb,alpha);
+            VisualDisplay.depthShape(target,towardSource,rgb,alpha,layer);
             return;
         }
+        phase = target.getX() + target.getY() + target.getZ();
         for (Direction side : SIDES) {
             if (side.getAxis() == towardSource.getAxis()) continue;
             Matrix4f m = plane(target, side, .506f);
@@ -168,8 +322,29 @@ final class Painter implements AutoCloseable {
         }
     }
 
+    /**
+     * A flat arrow lying on a horizontal surface, the same shaft and head as the block-face arrows
+     * of signal paths and piston previews, pointing along a horizontal direction.
+     */
+    void flatArrow(Vec3d center, Vec3d direction, int rgb) {
+        var eye = camera.getPos();
+        phase = center.x + center.y + center.z;
+        // After rotateX(-90 deg) local +X is east and local +Y is north (-Z).
+        var m = new Matrix4f(view).translate((float) (center.x - eye.x), (float) (center.y - eye.y), (float) (center.z - eye.z))
+                .rotateX(-HALF_PI).rotateZ((float) Math.atan2(-direction.z, direction.x));
+        quad(m, -.34f, -.05f, .1f, -.05f, .1f, .05f, -.34f, .05f, rgb);
+        quad(m, .38f, 0, .06f, .18f, .06f, -.18f, .38f, 0, rgb);
+    }
+
+    /** Set while drawing the core of a glowing quad frame. */
+    private boolean boost;
+
     private int color(int rgb) {
-        return (alpha << 24) | (rgb & 0xffffff);
+        var st = style();
+        if (st == null) return (alpha << 24) | (rgb & 0xffffff);
+        st.drawn = System.currentTimeMillis();
+        int tinted = st.tint(rgb, phase) & 0xffffff;
+        return ((int) (alpha * FrameStyle.dim(layer)) << 24) | (boost ? FrameStyle.core(tinted) : tinted);
     }
 
     private void quad(Matrix4f m, float x1, float y1, float x2, float y2,
@@ -177,12 +352,16 @@ final class Painter implements AutoCloseable {
         coloredQuad(m, x1, y1, x2, y2, x3, y3, x4, y4, color(rgb));
     }
 
-    private void coloredQuad(Matrix4f m, float x1, float y1, float x2, float y2,
-                             float x3, float y3, float x4, float y4, int argb) {
+    private void beginShapes() {
         if (!shapes) {
             SHAPES.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
             shapes = true;
         }
+    }
+
+    private void coloredQuad(Matrix4f m, float x1, float y1, float x2, float y2,
+                             float x3, float y3, float x4, float y4, int argb) {
+        beginShapes();
         SHAPES.vertex(m, x1, y1, 0).color(argb).next();
         SHAPES.vertex(m, x2, y2, 0).color(argb).next();
         SHAPES.vertex(m, x3, y3, 0).color(argb).next();

@@ -22,5 +22,6 @@ abstract class RailWireTraceMixin {
     private void modularCircuit$trace(BlockPos pos, BlockState state, boolean moved,
                                        CallbackInfoReturnable<BlockState> ci) {
         CircuitViews.write(getWorld(),pos,state);
+        tw.yuyue.modularcircuit.visual.EventTrace.write(getWorld(),pos,state);
     }
 }

@@ -11,7 +11,7 @@ Implement one interface in `tw.yuyue.modularcircuit.api` and register a single i
 | ScreenProvider | createScreen(parent) for a one-shot tool. |
 | HudRenderer, WorldRenderer | Add either to a continuous feature to draw only while active. |
 
-Use unique stable lower-case ASCII IDs with digits and underscores. Use category() to select visual (overlays), features (gameplay aids), tools (standalone screens), fixes (vanilla behavior changes) or other. Unknown categories appear in Other. All includes every feature. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
+Use unique stable lower-case ASCII IDs with digits and underscores. Use category() to select visual (all rendering and overlays), features (gameplay aids), tools (standalone screens), fixes (vanilla behavior changes) or other. Unknown categories appear in Other. For Other, subcategory() selects combat, player, movement, inventory, building, display or system (default). All includes every feature. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
 
 Return the same Setting instances from settings(). Factories include bool, integer, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
 

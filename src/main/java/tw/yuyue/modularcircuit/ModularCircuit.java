@@ -14,6 +14,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.text.Text;
+import org.jetbrains.annotations.NotNull;
 import org.slf4j.LoggerFactory;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.analysis.SignalAnalysis;
@@ -50,6 +51,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
+        tw.yuyue.modularcircuit.control.Capabilities.install();
         Features.register(manager, commands);
         tw.yuyue.modularcircuit.calculator.ContainerCalculator.registerPreview(manager);
         display.register(manager);
@@ -77,6 +79,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             })));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             commands.onDisable();
+            tw.yuyue.modularcircuit.control.Control.clear();
             Sequences.clear();
             display.clear();
             Scope.clear();
@@ -101,6 +104,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
 
     private void tick(MinecraftClient client) {
         if (world != client.world || !manager.master() && !suspended) {
+            tw.yuyue.modularcircuit.control.Control.clear();
             display.clear();
             Scope.clear();
             Sequences.clear();
@@ -139,6 +143,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             }
             wasDown = down;
         }
+        tw.yuyue.modularcircuit.control.Control.tick(client);
         if (manager.master()) {
             SignalAnalysis.tick(client);
             Sequences.tick(client);
@@ -181,7 +186,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         commands.bind(target);
     }
 
-    private boolean activate(Feature feature, String mode, KeybindMulti key) {
+    private boolean activate(Feature feature, @NotNull String mode, KeybindMulti key) {
         boolean hold = mode.equals("hold");
         if (feature instanceof ContinuousFeature && (hold || mode.equals("inverse"))) {
             manager.hold(feature);

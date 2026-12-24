@@ -28,3 +28,5 @@ work/
 /PROJECT_MANIFEST.json
 /CHECKSUMS.json
 /PROJECT_INDEX.json
+
+.fake

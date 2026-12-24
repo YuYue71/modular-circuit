@@ -16,7 +16,7 @@ public final class CommandWheel implements ActionFeature {
     private final Setting<Integer> size = integer("size",100,50,150),
             opacity = integer("opacity",60,0,100), center = integer("center",20,10,45);
     private final Setting<Boolean> names = bool("names",true), preview = bool("preview",true),
-            sound = bool("sound",false), scroll = bool("scroll",true);
+            sound = bool("sound",true), scroll = bool("scroll",true);
 
     public CommandWheel(CommandKeys commands) { this.commands = commands; }
     public String parentId() { return "command_keys"; }

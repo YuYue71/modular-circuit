@@ -10,6 +10,6 @@ import tw.yuyue.modularcircuit.visual.SelectiveRendering;
 abstract class RegionFilterMixin {
     @ModifyReturnValue(method="getBlockState", at=@At("RETURN"))
     private BlockState modularCircuit$filter(BlockState state, net.minecraft.util.math.BlockPos pos) {
-        return SelectiveRendering.filter(state,pos.getX(),pos.getY(),pos.getZ());
+        return SelectiveRendering.filter((net.minecraft.world.BlockView)(Object)this,state,pos.getX(),pos.getY(),pos.getZ());
     }
 }

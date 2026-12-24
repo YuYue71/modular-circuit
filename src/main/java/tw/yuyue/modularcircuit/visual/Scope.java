@@ -25,7 +25,7 @@ public final class Scope implements ScreenProvider {
     private static final ArrayDeque<Frame> history=new ArrayDeque<>();
     private static boolean running;
     private static int trigger, channel, after=-1, threshold=1;
-    private static long sequence;
+    static volatile long sequence;
     private final Setting<Integer> scale=Setting.integer("window",128,16,512);
     private final Setting<Boolean> digital=Setting.bool("digital",false);
     private record Frame(long tick,int[] levels) {}
@@ -36,13 +36,23 @@ public final class Scope implements ScreenProvider {
     public List<Setting<?>> settings() { return List.of(scale,digital); }
     public Screen createScreen(Screen parent) { return new Display(parent); }
 
-    private static void reset() { history.clear();sequence=0;after=-1;running=false; }
+    private static void reset() { EventTrace.clear();history.clear();sequence=0;after=-1;running=false; }
     public static void clear() {
         running=false;
         Arrays.fill(probes,null);
         Arrays.fill(modes,0);
         trigger=channel=0;threshold=1;
         reset();
+    }
+
+    static boolean recording() { return running; }
+    static boolean ready() { return Arrays.stream(probes).anyMatch(Objects::nonNull); }
+    static void toggleRecording() {
+        var world=MinecraftClient.getInstance().world;
+        running=!running && world!=null && ready();
+        if(running) EventTrace.start(world,probes);
+        else EventTrace.stop();
+        after=-1;
     }
 
     public static void sample(MinecraftClient client) {
@@ -68,10 +78,12 @@ public final class Scope implements ScreenProvider {
     }
 
     static void append(int[] levels) {
+        EventTrace.sample(levels,threshold);
         var prev=history.peekLast();
         if (after>0 && --after==0) running=false;
         else if (trigger!=0 && after<0 && prev!=null &&
                 edge(prev.levels[channel],levels[channel],trigger,threshold)) after=32;
+        if (!running) EventTrace.stop();
         if (history.size()==LIMIT) history.removeFirst();
         history.addLast(new Frame(sequence++,levels));
     }
@@ -126,8 +138,10 @@ public final class Scope implements ScreenProvider {
         @Override public boolean shouldPause() { return false; }
         private String tr(String key) { return t("scope_"+key).getString(); }
 
+        @Override protected int titleWidth() { return span-203; }
         @Override protected void init() {
             layout(430,180);
+            button(span-200,2,51,t("ev_open"),()->client.setScreen(new EventScreen(this)));
             button(span-46,2,46,Text.translatable("mc.gui.back"),this::close);
             button(span-94,2,46,Text.literal("CSV"),()->{
                 try {message=export().getFileName().toString();}
@@ -155,8 +169,8 @@ public final class Scope implements ScreenProvider {
                 modes[channel]=(modes[channel]+1)%3;reset();offset=0;message="";clearAndInit();
             });
             button(3*span/5,42,span/5-1,t(running?"scope_pause":"scope_start"),()->{
-                running=!running;after=-1;offset=0;message="";clearAndInit();
-            }).active=Arrays.stream(probes).anyMatch(Objects::nonNull);
+                toggleRecording();offset=0;message="";clearAndInit();
+            }).active=ready();
             button(4*span/5,42,span/5,t(logic?"scope_logic":"scope_wave"),()->{logic=!logic;clearAndInit();});
             button(0,155,57,t("scope_"+EDGES.get(trigger)),()->{trigger=(trigger+1)%3;after=-1;clearAndInit();});
             var field=field(60,155,42,6,cut,Text.literal("1"),s->{

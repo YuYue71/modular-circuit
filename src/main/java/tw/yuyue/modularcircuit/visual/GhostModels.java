@@ -22,6 +22,10 @@ final class GhostModels {
     private int delay;
     void clear() { delay=0; faces.clear(); }
 
+    void retain(SelectiveRendering.Bounds bounds) {
+        faces.removeIf(face -> !bounds.contains(face.pos.getX(),face.pos.getY(),face.pos.getZ()));
+    }
+
     void tick(ClientWorld world,SelectiveRendering.Rule rule) {
         if(--delay>0) return;
         delay=6;
@@ -35,7 +39,7 @@ final class GhostModels {
         for(var p:BlockPos.iterateOutwards(center,16,16,16)) {
             if(!rule.bounds().contains(p.getX(),p.getY(),p.getZ()) || !world.isChunkLoaded(p)) continue;
             var state=world.getBlockState(p);
-            if(state.getRenderType()!=BlockRenderType.MODEL || !rule.hidden(state,p.getX(),p.getY(),p.getZ())) continue;
+            if(state.getRenderType()!=BlockRenderType.MODEL || !rule.hidden(world,state,p.getX(),p.getY(),p.getZ())) continue;
             var model=client.getBlockRenderManager().getModel(state);
             long seed=state.getRenderingSeed(p);
             for(int i=0;i<=6;i++) {

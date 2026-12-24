@@ -6,7 +6,7 @@ import tw.yuyue.modularcircuit.api.Setting;
 import java.util.List;
 
 public final class PriorityCalculator implements ScreenProvider {
-    private final Setting<String> initialInput = Setting.choice("initial_input", "A,B,C", "A,B,C", "0,1,2", "1,2,3");
+    private final Setting<String> initialInput = Setting.choice("initial_input", "0,1,2", "A,B,C", "0,1,2", "1,2,3");
     private final Setting<String> displayOrder = Setting.choice("display_order", "forward", "forward", "reverse");
 
     public String id() { return "priority_calculator"; }

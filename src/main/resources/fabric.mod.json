@@ -7,7 +7,10 @@
   "authors": ["YuYueSama"],
   "license": "MIT",
   "environment": "client",
-  "entrypoints": { "client": ["tw.yuyue.modularcircuit.ModularCircuit"] },
+  "entrypoints": {
+    "main": ["tw.yuyue.modularcircuit.server.ServerSide"],
+    "client": ["tw.yuyue.modularcircuit.ModularCircuit"]
+  },
   "mixins": ["modular_circuit.mixins.json"],
   "depends": {
     "minecraft": "=1.20.4",

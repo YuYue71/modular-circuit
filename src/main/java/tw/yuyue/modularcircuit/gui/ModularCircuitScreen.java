@@ -42,6 +42,30 @@ public final class ModularCircuitScreen extends Screen {
     private final Map<Integer, Setting<?>> colors = new HashMap<>();
     private Binding recording;
     private Tab tab = Tab.ALL;
+    private static final List<String> GROUPS=List.of("all","combat","player","movement","inventory","building","display","system");
+    private String group="all";
+
+    // Other only lists features registered there. Features in another tab are not repeated in its groups.
+    private static String section(Feature f) {
+        return Tab.of(f)==Tab.OTHER ? f.subcategory() : "";
+    }
+    private boolean accepts(Feature f) {
+        if(tab!=Tab.OTHER) return tab==Tab.ALL || tab==Tab.of(f);
+        String section=section(f);
+        return !section.isEmpty() && (group.equals("all") || group.equals(section));
+    }
+    private void sections(int span) {
+        int w=span/4;
+        for(int i=0;i<GROUPS.size();i++) {
+            String key=GROUPS.get(i);
+            Text title=t("section."+key);
+            var control=button(left+i%4*w,68+i/4*20,w-2,
+                    key.equals(group)?title.copy().formatted(Formatting.YELLOW):title,()->{
+                        group=key;detail=null;
+                    });
+            control.active=!key.equals(group);
+        }
+    }
     private String query = "";
     private Feature detail;
     private boolean modifiedOnly, refresh, keyPage, searching, focusSearch;
@@ -79,7 +103,7 @@ public final class ModularCircuitScreen extends Screen {
     }
 
     private String page() {
-        return keyPage ? "keys" : tab.id();
+        return keyPage ? "keys" : tab==Tab.OTHER ? "other."+group : tab.id();
     }
 
     // Draw tiny icons on the GUI pixel grid, independent of resource-pack glyph coverage.
@@ -116,7 +140,8 @@ public final class ModularCircuitScreen extends Screen {
         left = 10;
         right = Math.min(width - left, left + 506);
         int span = right - left;
-        top = 70;
+        boolean grouped=!keyPage && tab==Tab.OTHER;
+        top = grouped?110:70;
         visible = Math.max(1, (height - top - 26) / STEP);
         search = null;
         button(width - 96, 6, 86, t("master", state(manager.master())), () -> manager.setMaster(!manager.master()));
@@ -163,6 +188,7 @@ public final class ModularCircuitScreen extends Screen {
             offsets.clear();
         });
 
+        if(grouped) sections(span);
         List<Feature> matches = new ArrayList<>();
         if (keyPage) {
             for (Binding bind : bindings) {
@@ -180,7 +206,7 @@ public final class ModularCircuitScreen extends Screen {
                 Text desc=Text.translatable("mc.feature."+f.id()+".description");
                 var children=bindings.stream().filter(b->b.feature!=null && f.id().equals(b.feature.parentId())).toList();
                 boolean changed=manager.modified(f) || children.stream().anyMatch(b->manager.modified(b.feature));
-                if ((tab!=Tab.ALL && tab!=Tab.of(f)) || modifiedOnly && !changed) continue;
+                if (!accepts(f) || modifiedOnly && !changed) continue;
                 boolean mainMatch=matches(name(f).getString()+" "+desc.getString()+" "+f.id());
                 boolean nested=!query.isBlank() && (settingMatch(f) || children.stream().anyMatch(b->
                         matches(b.label.getString()+" "+b.feature.id()) || settingMatch(b.feature)));

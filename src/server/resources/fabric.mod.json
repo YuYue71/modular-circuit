@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "modular_circuit_server",
+  "version": "${version}",
+  "name": "Modular Circuit Server",
+  "description": "Optional server component for Modular Circuit. Grants movement capabilities per config/modular_circuit/server.json.",
+  "authors": ["YuYueSama"],
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": { "main": ["tw.yuyue.modularcircuit.server.ServerSide"] },
+  "mixins": ["modular_circuit_server.mixins.json"],
+  "depends": {
+    "minecraft": "=1.20.4",
+    "fabricloader": ">=0.15.11",
+    "fabric-api": "*",
+    "java": ">=17"
+  }
+}
