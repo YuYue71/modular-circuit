@@ -1,8 +1,0 @@
-{
-  "required": true,
-  "package": "tw.yuyue.modularcircuit.mixin",
-  "compatibilityLevel": "JAVA_17",
-  "refmap": "modular-circuit-refmap.json",
-  "mixins": ["TridentItemMixin"],
-  "injectors": { "defaultRequire": 1 }
-}

@@ -43,20 +43,43 @@ public final class Gear {
         return find(player, s -> s.isOf(Items.ELYTRA) && ElytraItem.isUsable(s));
     }
 
-    /** Exchange an inventory slot with the chest slot in three ordinary clicks. */
+    /**
+     * Exchange an inventory slot with the chest slot. A hotbar item needs one SWAP packet; others need
+     * three ordinary clicks, which a lagging server may only partly apply, so a hotbar source is preferred.
+     */
     static void swapChest(MinecraftClient client, int inventoryIndex) {
         var player = client.player;
         int sync = player.playerScreenHandler.syncId, from = handlerSlot(inventoryIndex);
-        client.interactionManager.clickSlot(sync, from, 0, SlotActionType.PICKUP, player);
-        client.interactionManager.clickSlot(sync, CHEST_SLOT, 0, SlotActionType.PICKUP, player);
-        client.interactionManager.clickSlot(sync, from, 0, SlotActionType.PICKUP, player);
+        if (inventoryIndex < 9) client.interactionManager.clickSlot(sync, CHEST_SLOT, inventoryIndex, SlotActionType.SWAP, player);
+        else {
+            client.interactionManager.clickSlot(sync, from, 0, SlotActionType.PICKUP, player);
+            client.interactionManager.clickSlot(sync, CHEST_SLOT, 0, SlotActionType.PICKUP, player);
+            client.interactionManager.clickSlot(sync, from, 0, SlotActionType.PICKUP, player);
+        }
+        settle(client);
+    }
+
+    /**
+     * Weak network guard (2.0): after an inventory action, the next one waits roughly one round trip,
+     * so a lagging server applies them in order instead of rejecting a click built on stale state.
+     */
+    private static long clock, nextAllowed;
+    public static void tick(MinecraftClient client) { clock++; }
+    static void settle(MinecraftClient client) {
+        int ping = 0;
+        var handler = client.getNetworkHandler();
+        if (handler != null && client.player != null) {
+            var entry = handler.getPlayerListEntry(client.player.getUuid());
+            if (entry != null) ping = entry.getLatency();
+        }
+        nextAllowed = clock + Math.max(2, Math.min(40, ping / 50 + 2));
     }
 
     static int handlerSlot(int inventoryIndex) { return inventoryIndex < 9 ? 36 + inventoryIndex : inventoryIndex; }
 
     static boolean ready(MinecraftClient client) {
         var player = client.player;
-        return player != null && client.interactionManager != null
+        return player != null && client.interactionManager != null && clock >= nextAllowed
                 && (client.currentScreen == null || client.currentScreen instanceof InventoryScreen)
                 && player.currentScreenHandler == player.playerScreenHandler
                 && player.playerScreenHandler.getCursorStack().isEmpty();
@@ -72,6 +95,7 @@ public final class Gear {
         var player = client.player;
         client.interactionManager.clickSlot(player.playerScreenHandler.syncId, handlerSlot(inventoryIndex),
                 OFFHAND_BUTTON, SlotActionType.SWAP, player);
+        settle(client);
     }
 
     static Identifier parseId(String text) {

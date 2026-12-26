@@ -54,7 +54,7 @@ final class PistonPreview implements ToggleFeature, WorldRenderer {
         if (!(state.getBlock() instanceof PistonBlock)) return;
         var plan = new Plan(world, base, state);
         plan.calculate(state.isOf(Blocks.STICKY_PISTON));
-        try (var p = new Painter(ctx, xray.get(), opacity.get(), background.get())) {
+        try (var p = new Painter(ctx, OverlayStyle.xray(xray.get()), OverlayStyle.opacity(opacity.get()), OverlayStyle.background(background.get()))) {
             p.layer="piston_preview";
             String label = tr(plan.extend ? "extend" : "retract");
             if (plan.problem != null) {

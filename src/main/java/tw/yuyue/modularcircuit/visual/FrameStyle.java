@@ -59,7 +59,10 @@ public final class FrameStyle {
 
     public List<Setting<?>> settings() { return frame == null ? List.of(mode, color, glow) : List.of(frame, mode, color, glow); }
 
-    boolean glows() { return glow.get(); }
+    boolean glows() { var g = OverlayStyle.glow(); return g != null ? g : glow.get(); }
+    /** Color mode after the unified appearance override. */
+    private String modeNow() { var m = OverlayStyle.colorMode(); return m != null ? m : mode.get(); }
+    private String colorNow() { return OverlayStyle.colorMode() != null ? OverlayStyle.color() : color.get(); }
 
     /** Brighter core for glowing frames: a third of the way toward white. */
     static int core(int rgb) {
@@ -71,7 +74,8 @@ public final class FrameStyle {
 
     Frame frame() {
         if (frame == null) return Frame.FULL;
-        return switch (frame.get()) {
+        var forced = OverlayStyle.frame();
+        return switch (forced != null ? forced : frame.get()) {
             case "dashed" -> Frame.DASHED;
             case "corners" -> Frame.CORNERS;
             case "fill" -> Frame.FILL;
@@ -83,8 +87,8 @@ public final class FrameStyle {
     /** The color actually drawn. Phase spreads the rainbow over space so neighbors differ. */
     int tint(int rgb, double phase) {
         lastRgb = rgb;
-        return switch (mode.get()) {
-            case "custom" -> parse(color.get(), rgb);
+        return switch (modeNow()) {
+            case "custom" -> parse(colorNow(), rgb);
             case "rainbow" -> rainbow(phase);
             default -> rgb;
         };
@@ -115,8 +119,8 @@ public final class FrameStyle {
 
     /** Color for the legend swatch. */
     int sample() {
-        return switch (mode.get()) {
-            case "custom" -> parse(color.get(), lastRgb);
+        return switch (modeNow()) {
+            case "custom" -> parse(colorNow(), lastRgb);
             case "rainbow" -> rainbow(0);
             default -> lastRgb;
         };

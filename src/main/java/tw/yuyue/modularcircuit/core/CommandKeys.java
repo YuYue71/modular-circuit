@@ -2,10 +2,12 @@ package tw.yuyue.modularcircuit.core;
 
 import com.google.gson.*;
 import fi.dy.masa.malilib.hotkeys.*;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ConfirmScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.WorldSavePath;
 import tw.yuyue.modularcircuit.api.*;
 import tw.yuyue.modularcircuit.gui.CommandScreen;
@@ -13,7 +15,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.function.IntSupplier;
 
-public final class CommandKeys implements ToggleFeature, SettingsScreenProvider {
+public final class CommandKeys implements ToggleFeature, SettingsScreenProvider, WorldRenderer {
     public record Entry(String name, String command, String key, String scope, boolean confirm, boolean enabled,
                         String page, int slot, String mode, String action, int interval) {
         public Entry(String name, String command, String key, String scope, boolean confirm, boolean enabled,
@@ -63,6 +65,10 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
     private final Gson gson = new Gson();
     private List<Entry> entries = List.of();
     private boolean invalid;
+    /** Range outlines (2.0): expected regions before running, the regions with the server's reply after sending. */
+    private final Setting<Boolean> rangePreview = Setting.bool("range_preview", true), rangeFeedback = Setting.bool("range_feedback", true);
+    private final Setting<Integer> rangeTime = Setting.millis("range_time", 5000, 1000, 60000);
+    private final MacroRanges ranges = new MacroRanges();
 
     public CommandKeys(FeatureManager manager, Path path) {
         this.manager = manager;
@@ -73,6 +79,9 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
     public String category() { return "features"; }
     public boolean requiresWorld() { return true; }
     public Screen settingsScreen(Screen parent) { return new CommandScreen(parent, this); }
+    public List<Setting<?>> settings() { return List.of(rangePreview, rangeFeedback, rangeTime); }
+    public MacroRanges ranges() { return ranges; }
+    public void renderWorld(WorldRenderContext ctx) { ranges.render(ctx, rangePreview.get(), rangeFeedback.get(), rangeTime.get()); }
     public List<Entry> entries() { return entries; }
     public boolean invalid() { return invalid; }
 
@@ -175,8 +184,10 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
     public static final List<String> ACTIONS = List.of("all","cycle","random","type","interval");
     private final Map<Entry,Integer> cursors = new HashMap<>();
     private record Run(Entry entry, MacroPlan plan, net.minecraft.client.world.ClientWorld world,
-                       net.minecraft.client.network.ClientPlayNetworkHandler handler, int index, long due) {}
+                       net.minecraft.client.network.ClientPlayNetworkHandler handler, int index, long due, int id) {}
     private Run pending;
+    /** Id of the latest run, so replies are summarized per run. */
+    private int runs;
     private long clock;
     private int generation;
 
@@ -192,7 +203,7 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
             notifyPlayer("cancelled");
         }
     }
-    public void onDisable() { cancel(); cursors.clear(); }
+    public void onDisable() { cancel(); cursors.clear(); ranges.clear(); }
 
     private boolean connected(Run run) {
         var client=MinecraftClient.getInstance();
@@ -200,9 +211,21 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
                 && run.handler.getConnection().isOpen() && available(run.entry);
     }
 
+    /**
+     * Weak network and kick guard (2.0): mirrors the vanilla server's spam counter, which adds 20 per
+     * chat command, drops 1 per tick and disconnects a non-operator above 200. Commands that would cross
+     * a safety margin of 160 wait instead of being sent. Singleplayer is exempt.
+     */
+    private int spam;
+    private static final int SPAM_COST = 20, SPAM_LIMIT = 160;
+
     public void tick() {
         if (MinecraftClient.getInstance().isPaused()) return;
         clock++;
+        if (spam > 0) spam--;
+        var replies=ranges.settle(pending==null?-1:pending.id);
+        // A single command's reply is already the last chat line; summarize only runs of several commands.
+        if (replies!=null && replies[0]+replies[1]+replies[2]>1) notifyPlayer("result",replies[0],replies[1],replies[2]);
         if (pending==null) return;
         if (!connected(pending)) { cancel(); return; }
         long left=pending.due-clock;
@@ -222,9 +245,20 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
         for (int i=run.index;i<steps.size();i++) {
             if (generation!=session || !connected(run)) return;
             var step=steps.get(i);
+            if (step.kind()==MacroPlan.Kind.COMMAND && !MinecraftClient.getInstance().isInSingleplayer() && spam+SPAM_COST>SPAM_LIMIT) {
+                int wait=spam+SPAM_COST-SPAM_LIMIT;
+                pending=new Run(entry,run.plan,run.world,run.handler,i,clock+wait,run.id);
+                notifyPlayer("throttled",wait);
+                return;
+            }
+            if (step.kind()==MacroPlan.Kind.COMMAND) spam+=SPAM_COST;
             switch(step.kind()) {
                 case MESSAGE -> MinecraftClient.getInstance().player.sendMessage(Text.literal(step.text()),false);
-                case COMMAND -> run.handler.sendChatCommand(step.text());
+                case COMMAND -> {
+                    // Resolve the range from the state at sending time, which the server sees with this command.
+                    if (rangeFeedback.get()) ranges.sent(step.text(),run.id);
+                    run.handler.sendChatCommand(step.text());
+                }
                 case STOP -> { return; }
                 case WAIT -> {}
             }
@@ -232,7 +266,7 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
             if (entry.action.equals("cycle"))
                 cursors.put(entry,cursors.getOrDefault(entry,0)+1);
             if (step.ticks()>0) {
-                pending=new Run(entry,run.plan,run.world,run.handler,i+1,clock+step.ticks());
+                pending=new Run(entry,run.plan,run.world,run.handler,i+1,clock+step.ticks(),run.id);
                 notifyPlayer("remaining",i+1,steps.size(),step.ticks());
                 return;
             }
@@ -268,21 +302,27 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider 
             default -> commands;
         };
         if (e.action.equals("cycle") || e.action.equals("random")) plan=MacroPlan.compile(selected.get(0),e.action,e.interval);
-        var run=new Run(e,plan,world,handler,0,0);
+        var run=new Run(e,plan,world,handler,0,0,++runs);
         boolean unknown=plan.steps().stream().anyMatch(s->s.kind()==MacroPlan.Kind.COMMAND && !known(s.text()));
         if (!e.confirm && !unknown) send(run);
         else {
             int session=generation;
             Runnable accept=()->{ if(session==generation && pending==null) send(run); };
             if (selected.size()>1 || selected.get(0).startsWith("@")) {
-                client.setScreen(new tw.yuyue.modularcircuit.gui.MacroReview(e,plan,unknown,accept));
+                client.setScreen(new tw.yuyue.modularcircuit.gui.MacroReview(e,plan,unknown,accept,ranges));
             } else {
                 var prompt=Text.literal("/"+selected.get(0));
+                // Expected range under the command, and outlined in the world while the question is open.
+                var range=ranges.inspect(selected.get(0));
+                var note=MacroRanges.summary(range);
+                if (note!=null) prompt.append("\n").append(note.copy().formatted(range.warns()?Formatting.RED:Formatting.GOLD));
                 if (unknown) prompt.append("\n").append(Text.translatable("mc.ui.permission"));
-                client.setScreen(new ConfirmScreen(ok -> {
+                var screen=new ConfirmScreen(ok -> {
                     client.setScreen(null);
                     if (ok) accept.run();
-                },Text.translatable("mc.ui.run",e.name),prompt));
+                },Text.translatable("mc.ui.run",e.name),prompt);
+                ranges.preview(screen,List.of(),range==null?List.of():List.of(range));
+                client.setScreen(screen);
             }
         }
         return true;

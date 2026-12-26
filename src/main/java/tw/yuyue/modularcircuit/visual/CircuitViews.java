@@ -104,7 +104,7 @@ public final class CircuitViews {
         }
         void render(WorldRenderContext ctx,BlockPos pos,Set<BlockPos> path) {
             if (!local.get() || pos==null || watch==null && !reference.get()) return;
-            try (var p=new Painter(ctx,xray.get(),opacity.get(),background.get())) {
+            try (var p=new Painter(ctx,OverlayStyle.xray(xray.get()),OverlayStyle.opacity(opacity.get()),OverlayStyle.background(background.get()))) {
                 p.layer="order";
                 draw(ctx,p,pos,path);
             }

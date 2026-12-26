@@ -51,7 +51,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
-        tw.yuyue.modularcircuit.control.Capabilities.install();
+        tw.yuyue.modularcircuit.play.LocalServer.install();
         Features.register(manager, commands);
         tw.yuyue.modularcircuit.calculator.ContainerCalculator.registerPreview(manager);
         display.register(manager);
@@ -62,6 +62,11 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         });
         manager.load();
         commands.load();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+            client.execute(() -> {
+                tw.yuyue.modularcircuit.play.Routine.joined(client);
+                InputEventHandler.getKeybindManager().updateUsedKeys();
+            }));
         manager.setCommandKeys(commands::usesKey);
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (level instanceof ClientWorld local && manager.master())
@@ -80,6 +85,8 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             commands.onDisable();
             tw.yuyue.modularcircuit.control.Control.clear();
+            tw.yuyue.modularcircuit.play.Safety.reset();
+            tw.yuyue.modularcircuit.play.Routine.disconnected();
             Sequences.clear();
             display.clear();
             Scope.clear();
@@ -87,6 +94,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             pendingMenu=false;
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        ClientChunkEvents.CHUNK_LOAD.register((w, chunk) -> tw.yuyue.modularcircuit.visual.WorldChanges.chunk(chunk.getPos().x, chunk.getPos().z));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> manager.shutdown());
         HudRenderCallback.EVENT.register((draw, delta) -> {
             if (manager.master() && !display.hidden()) {
@@ -144,6 +152,9 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             wasDown = down;
         }
         tw.yuyue.modularcircuit.control.Control.tick(client);
+        tw.yuyue.modularcircuit.play.Gear.tick(client);
+        tw.yuyue.modularcircuit.play.Safety.tick(client);
+        tw.yuyue.modularcircuit.play.LocalServer.sync(client);
         if (manager.master()) {
             SignalAnalysis.tick(client);
             Sequences.tick(client);

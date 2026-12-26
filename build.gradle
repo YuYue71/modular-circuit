@@ -26,28 +26,6 @@ dependencies {
 
 jar { from("LICENSE") }
 
-// Optional server component: the protocol, the host rules and the trident mixin only, no client classes.
-def serverDevJar = tasks.register('serverDevJar', Jar) {
-    dependsOn classes
-    archiveClassifier = 'server-dev'
-    destinationDirectory = layout.buildDirectory.dir('devlibs')
-    from(sourceSets.main.output.classesDirs) {
-        include 'tw/yuyue/modularcircuit/net/**', 'tw/yuyue/modularcircuit/server/**', 'tw/yuyue/modularcircuit/mixin/TridentItemMixin*'
-    }
-    from(sourceSets.main.output.classesDirs) { include 'modular-circuit-refmap.json' }
-    from(file('src/server/resources')) {
-        filesMatching('fabric.mod.json') { expand 'version': project.version }
-    }
-    from('LICENSE')
-}
-def serverJar = tasks.register('serverJar', net.fabricmc.loom.task.RemapJarTask) {
-    dependsOn serverDevJar
-    inputFile = serverDevJar.flatMap { it.archiveFile }
-    archiveClassifier = 'server'
-    addNestedDependencies = false
-}
-build.dependsOn serverJar
-
 processResources {
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand 'version': project.version }

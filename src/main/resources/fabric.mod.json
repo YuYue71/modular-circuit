@@ -8,7 +8,6 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "main": ["tw.yuyue.modularcircuit.server.ServerSide"],
     "client": ["tw.yuyue.modularcircuit.ModularCircuit"]
   },
   "mixins": ["modular_circuit.mixins.json"],

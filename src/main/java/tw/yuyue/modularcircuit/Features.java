@@ -31,5 +31,14 @@ final class Features {
         tw.yuyue.modularcircuit.play.Protection.register(registrar);
         tw.yuyue.modularcircuit.play.Gear.register(registrar);
         tw.yuyue.modularcircuit.play.Movement.register(registrar);
+        tw.yuyue.modularcircuit.play.Ground.register(registrar);
+        tw.yuyue.modularcircuit.play.Building.register(registrar);
+        tw.yuyue.modularcircuit.play.Mining.register(registrar);
+        tw.yuyue.modularcircuit.play.SiteWork.register(registrar);
+        tw.yuyue.modularcircuit.play.Routine.register(registrar);
+        tw.yuyue.modularcircuit.play.Combat.register(registrar);
+        tw.yuyue.modularcircuit.play.Traverse.register(registrar);
+        tw.yuyue.modularcircuit.play.ClientTimer.register(registrar);
+        tw.yuyue.modularcircuit.visual.ContainerSearchView.register(registrar);
     }
 }

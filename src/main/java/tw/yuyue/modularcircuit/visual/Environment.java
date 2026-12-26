@@ -33,6 +33,8 @@ public final class Environment {
         private ArrayList<T> building = new ArrayList<>();
         private BlockPos center;
         private int index = -1, radius, height, age;
+        /** WorldChanges clock when the current or last pass started. */
+        private long passStamp;
         final BlockPos.Mutable cursor = new BlockPos.Mutable();
 
         abstract int radius();
@@ -50,7 +52,13 @@ public final class Environment {
             var player = client.player.getBlockPos();
             age++;
             if (index < 0) {
-                if (center == null || age >= refresh() || center.getManhattanDistance(player) > Math.max(2, radius / 2)) {
+                // 2.0: re-scan when the player moved, the settings changed or a block inside the box changed,
+                // at most once per refresh() ticks; a slow fallback covers anything the change log missed.
+                boolean moved = center == null || center.getManhattanDistance(player) > Math.max(2, radius / 2)
+                        || radius != radius() || height != vertical();
+                boolean changed = !moved && age >= refresh() && WorldChanges.touched(passStamp, center, radius + 1, height + 1);
+                if (moved || changed || age >= refresh() * 15) {
+                    passStamp = WorldChanges.now();
                     center = player.toImmutable();
                     radius = radius();
                     height = vertical();

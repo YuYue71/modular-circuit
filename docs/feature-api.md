@@ -7,13 +7,19 @@ Implement one interface in `tw.yuyue.modularcircuit.api` and register a single i
 | ToggleFeature | onEnable, tick, onDisable. Override defaultEnabled for the initial preference. |
 | HoldFeature | Same callbacks while held. Menus and focus loss release the binding. |
 | ActionFeature | execute once when permitted. |
-| SettingsScreenProvider | Optional custom gear screen for structured settings. Return to the supplied parent on close. |
+| SettingsScreenProvider | Optional custom screen for structured settings, opened from the feature's expanded row. Return to the supplied parent on close. |
 | ScreenProvider | createScreen(parent) for a one-shot tool. |
 | HudRenderer, WorldRenderer | Add either to a continuous feature to draw only while active. |
 
-Use unique stable lower-case ASCII IDs with digits and underscores. Use category() to select visual (all rendering and overlays), features (gameplay aids), tools (standalone screens), fixes (vanilla behavior changes) or other. Unknown categories appear in Other. For Other, subcategory() selects combat, player, movement, inventory, building, display or system (default). All includes every feature. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
+Use unique stable lower-case ASCII IDs with digits and underscores. The settings screen has six tabs: Redstone, Display, Features, Movement, Combat and General. Built-in features are placed by gui/Catalog. A feature not listed there is placed by its category(): visual goes to Display and tools to Redstone. For features, fixes and any other category, subcategory() decides first: combat, movement and display go to their tabs, building, inventory and player go to Features. Without a matching subcategory, features and fixes go to Features and everything else goes to General. Search covers every tab. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
 
-Return the same Setting instances from settings(). Factories include bool, integer, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
+Return the same Setting instances from settings(). Factories include bool, integer, millis, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
+
+## Timing settings
+
+The mod runs on the client alone, so every feature works without server support or permission. Use `Setting.millis(id, initialMs, minMs, maxMs)` for delays, intervals and cooldowns. The value is a whole number of milliseconds, shown with a unit, and typed text may carry one: `250`, `250ms`, `2gt` (game ticks), `1rt` (redstone ticks) or `0.5s`. Client ticks are 50 ms apart, so an interval below 50 ms means several actions in one tick; `play.Pace` schedules them. Values that are inherently game ticks or physics, such as redstone timing or speeds in blocks per tick, stay as they are.
+
+To move an older setting to milliseconds, give it a new id (for example `delay` becomes `delay_ms`) and chain a converter that reads the old id once when the new one is missing: `ticks("delay")` reads game ticks and multiplies by 50, `seconds("delay")` multiplies seconds by 1000, and `perTick("rate")` turns actions per tick into an interval (n per tick becomes 50 / n ms). Results are clamped into the new range, and text that is not a number is rejected like any invalid saved value. `was("old_id")` is for plain renames in the same unit. Whole features can be merged or renamed in `FeatureManager`, which moves their saved entries when the config loads.
 
 ## Shortcut modes
 

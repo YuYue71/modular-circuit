@@ -8,6 +8,8 @@ public record MacroPlan(String source, List<Step> steps, int totalTicks) {
     public enum Kind { COMMAND, MESSAGE, WAIT, STOP }
     public record Step(Kind kind, String text, int ticks) {}
     public static final int MAX_LINES=128, MAX_INPUT=65536;
+    /** Control lines compile accepts (the switch below), offered by TAB completion in the macro editor. */
+    public static final List<String> DIRECTIVES=List.of("@wait","@message","@repeat","@end","@stop");
     static boolean tooLong(String row) {
         return row.startsWith("@message ") ? row.substring(9).stripLeading().length()>1024 : row.length()>255;
     }
@@ -18,6 +20,12 @@ public record MacroPlan(String source, List<Step> steps, int totalTicks) {
         public final int line;
         Invalid(int line,String key) { super(key); this.line=line; }
     }
+
+    /**
+     * Parses the fixed delay of the Interval action, typed with the same units as @wait (10, 10gt, 5rt, 2s,
+     * 500ms; case and surrounding spaces ignored), into game ticks of 1-72000. Throws Invalid otherwise.
+     */
+    public static int ticks(String text) { return duration(text.strip().toLowerCase(Locale.ROOT),0); }
 
     private static int duration(String arg,int line) {
         var match=TIME.matcher(arg);

@@ -5,7 +5,11 @@
   "client": ["BlockEventMixin", "NeighborTraceMixin", "RailWireTraceMixin", "ActionReceiptMixin", "MovementInputMixin", "HudInfoAccessor",
     "ContainerPreviewMixin", "RegionFilterMixin", "SodiumFilterMixin", "InteractionGuardMixin", "TargetMixin", "LookMixin",
     "SoundFilterMixin", "LightmapMixin", "ParticleFilterMixin", "OverlayFilterMixin", "HudFilterMixin", "CameraEffectMixin",
-    "BossBarMixin", "TextProtectMixin", "HandledScreenAccessor", "VelocityMixin"],
-  "mixins": ["TridentItemMixin"],
+    "BossBarMixin", "TextProtectMixin", "HandledScreenAccessor", "VelocityMixin",
+    "ThemedWidgetMixin", "ThemedFieldMixin", "WorldChangeMixin", "FallGuardMixin", "SetbackMixin", "GlideStartMixin", "LedgeMixin",
+    "InteractionAccessor", "ClientAccessor", "BuildHooksMixin", "UseMixin", "SignEditAccessor", "BookEditAccessor", "EditBoxAccessor", "ScrollAccessor", "BobberAccessor",
+    "PortalScreenMixin", "TimeUpdateMixin", "DisconnectScreenMixin", "MiningHooksMixin", "MiningInputMixin", "MiningAnswerMixin", "FluidFloorMixin", "HoverMixin", "FovMixin", "CombatHooksMixin",
+    "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor"],
+  "mixins": ["TraverseMixin", "TridentItemMixin", "GroundMixin", "ClimbMixin", "EffectAccessor", "SwingMixin"],
   "injectors": { "defaultRequire": 1 }
 }

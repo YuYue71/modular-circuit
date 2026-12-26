@@ -82,7 +82,7 @@ public final class ItemViews {
     static final class Highlight implements ToggleFeature {
         final Setting<String> items = string("items", "redstone,repeater,comparator,observer,piston,sticky_piston", 4096),
                 tint = color("tint", "#FFD24D");
-        final Setting<Integer> alpha = integer("alpha", 30, 10, 90);
+        final Setting<Integer> alpha = integer("opacity", 30, 10, 90).was("alpha");
         private Set<String> ids = Set.of();
         private String cache = "";
         public String id() { return "item_highlight"; }

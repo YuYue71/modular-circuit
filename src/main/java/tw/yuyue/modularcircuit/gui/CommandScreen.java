@@ -9,7 +9,9 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.core.CommandKeys;
+import tw.yuyue.modularcircuit.core.CommandRanges;
 import tw.yuyue.modularcircuit.core.MacroPlan;
+import tw.yuyue.modularcircuit.core.MacroRanges;
 import tw.yuyue.modularcircuit.core.CommandKeys.Entry;
 import java.util.*;
 
@@ -23,6 +25,13 @@ public final class CommandScreen extends CompactScreen {
     private String wheelPage, mode;
     private int slot, interval;
     private String action, syntaxError="";
+    /** Expected range of the command being edited (2.0), refreshed when it changes and once a second. */
+    private String inspected;
+    private Text range;
+    private boolean rangeWarn;
+    private int age;
+
+    CommandKeys model() { return model; }
 
     void applyMacro(String value,String kind,int ticks) {
         command=value;
@@ -105,8 +114,9 @@ public final class CommandScreen extends CompactScreen {
 
     @Override protected void init() {
         int h = Math.min(292, height);
-        layout(414, editing ? 178 : h);
+        layout(414, editing ? 190 : h);
         recording = false;
+        inspected = null;
         int half = (span-4)/2;
         if (editing) {
             var first = field(80, 22, span-80, 48, name, t("name"), v -> { name=v; failure=""; });
@@ -148,8 +158,8 @@ public final class CommandScreen extends CompactScreen {
                 slot = slot>=model.slots()?0:slot+1;
                 failure=""; clearAndInit();
             }).setTooltip(Tooltip.of(t("command_slot_hint",model.slots())));
-            button(0, 155, half, t("save"), () -> save(false));
-            button(half+4, 155, half, t("cancel"), this::close);
+            button(0, 167, half, t("save"), () -> save(false));
+            button(half+4, 167, half, t("cancel"), this::close);
             return;
         }
         rows = Math.max(1,(h-69)/21);
@@ -167,7 +177,7 @@ public final class CommandScreen extends CompactScreen {
         button(0,h-22,82,t("add"),()->edit(-1)).active=!model.invalid();
         button(span/2-52,h-22,24,Text.literal("<"),()->{page--; clearAndInit();}).active=page>0;
         button(span/2+28,h-22,24,Text.literal(">"),()->{page++; clearAndInit();}).active=page<last;
-        button(span-72,h-22,72,Text.translatable("mc.gui.done"),this::close);
+        button(span-72,h-22,72,net.minecraft.screen.ScreenTexts.DONE,this::close);
     }
 
     private Text state(boolean flag) { return Text.translatable(flag ? "mc.gui.on" : "mc.gui.off"); }
@@ -204,8 +214,29 @@ public final class CommandScreen extends CompactScreen {
                             (index>=0 && model.entries().get(index).slot()>0?"command_will_swap":"command_taken") :
                     !action.equals("type") && !cmd.isBlank() && cmd.lines().anyMatch(c->!c.startsWith("@") && !CommandKeys.known(c)) ? "permission" : "command_route";
             line(ctx,0,129,span,note.equals("macro_line")?syntaxError:t(note).getString(),note.equals("command_route")||recording?DIM:RED);
-            line(ctx,0,142,span,t("storage").getString(),DIM);
+            if (range!=null) line(ctx,0,142,span,range.getString(),rangeWarn?RED:GOLD);
+            line(ctx,0,154,span,t("storage").getString(),DIM);
         }
+    }
+
+    /** Outlines the edited command while this screen is open: one command labelled, a macro's lines plainly. */
+    @Override public void tick() {
+        super.tick();
+        var ranges=model.ranges();
+        if (!editing) {
+            // Only the current screen ticks, so this clears our own preview and nobody else's.
+            ranges.preview(this,List.of(),List.of());
+            inspected=null;
+            range=null;
+            return;
+        }
+        if (command.equals(inspected) && ++age%20!=0) return;
+        inspected=command;
+        var all=ranges.inspectAll(command);
+        boolean single=!command.contains("\n") && MacroRanges.command(command)!=null;
+        rangeWarn=all.stream().anyMatch(CommandRanges.Result::warns);
+        range=single && !all.isEmpty() ? MacroRanges.summary(all.get(0)) : rangeWarn ? t("range_warning") : null;
+        ranges.preview(this,single?List.of():all,single?all:List.of());
     }
 
     @Override public boolean keyPressed(int code,int scan,int mods) {

@@ -18,7 +18,7 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 public final class SelectiveRendering implements ToggleFeature, WorldRenderer {
     private final Setting<String> preset=choice("preset","circuit","circuit","analog","machines","logistics","ores","path","custom");
     private final Setting<String> mode=choice("mode","only","only","hide","ghost");
-    private final Setting<Integer> alpha=integer("alpha",35,1,95);
+    private final Setting<Integer> alpha=integer("opacity",35,1,95).was("alpha");
     private final Setting<String> blocks=string("blocks","redstone_wire,repeater,comparator",4096);
     private final Setting<Integer> radius=integer("radius",32,1,32);
     private final Setting<String> area=choice("area","unlimited","near","fixed","box","unlimited");

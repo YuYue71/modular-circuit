@@ -20,7 +20,7 @@ public final class VisualDisplay implements ToggleFeature {
     private final Setting<Integer> near=integer("near",4,1,32), far=integer("far",12,1,128);
     private final Setting<String> placement=choice("placement","hotbar","hotbar","right","world");
     private static final List<String> FIELDS=List.of("signal","comparator","delay","tick_priority",
-            "power","qc","signal_path","order","piston_preview");
+            "power","qc","signal_path","order","piston_preview","update_range");
     private final Map<String,Setting<Boolean>> fields=new LinkedHashMap<>();
     private final Setting<String> layout=string("layout",String.join(",",FIELDS),512);
     private final Map<String,Setting<String>> lines=new LinkedHashMap<>();
@@ -254,6 +254,33 @@ public final class VisualDisplay implements ToggleFeature {
                 return true;
             }
             matrix.translate(0,scale*15,0);
+        }
+        return false;
+    }
+
+    /**
+     * Places a stack of entity label lines (bottom line first) as one unit: the whole stack moves up together until
+     * none of its lines overlaps a label already placed this frame. Returns false when it stays covered or off screen.
+     */
+    static boolean placeStack(List<Matrix4f> matrices,float[] scales,String[] texts) {
+        var f=frame;
+        if(f==null) return true;
+        float step=0;
+        for(float scale:scales) step=Math.max(step,scale*15);
+        for(int attempt=0;attempt<8;attempt++) {
+            var rects=new ArrayList<Rect>();
+            boolean free=true;
+            for(int i=0;i<texts.length;i++) {
+                var rect=f.project(matrices.get(i),scales[i],texts[i]);
+                if(rect==null) return false;
+                rects.add(rect);
+                for(var used:f.occupied) if(rect.overlaps(used)) { free=false;break; }
+            }
+            if(free) {
+                for(var rect:rects) if(f.occupied.size()<512) f.occupied.add(rect);
+                return true;
+            }
+            for(var m:matrices) m.translate(0,step,0);
         }
         return false;
     }

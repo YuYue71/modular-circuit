@@ -9,7 +9,7 @@ import net.minecraft.util.Formatting;
 import java.math.BigInteger;
 import java.util.*;
 
-public class PriorityCalculatorScreen extends Screen {
+public class PriorityCalculatorScreen extends Screen implements tw.yuyue.modularcircuit.gui.theme.Themed {
     private static final int MAX_ROWS = 100_000, COPY_ALL_LIMIT = 2_000;
     private TextFieldWidget input;
     private List<List<String>> rows = List.of();
@@ -71,6 +71,10 @@ public class PriorityCalculatorScreen extends Screen {
         if (rows.size()>COPY_ALL_LIMIT) { status=tr("many"); return; }
         StringJoiner joiner=new StringJoiner(System.lineSeparator()); rows.forEach(row -> joiner.add(formatRow(row))); client.keyboard.setClipboard(joiner.toString()); status=tr("copied", rows.size());
     }
+    @Override public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        tw.yuyue.modularcircuit.gui.theme.Theme.backdrop(context, width, height, delta);
+    }
+
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context,mouseX,mouseY,delta);
         context.drawCenteredTextWithShadow(textRenderer,title,width/2,12,0xFFFFFF);
@@ -86,17 +90,17 @@ public class PriorityCalculatorScreen extends Screen {
 
         scroll=Math.min(scroll,Math.max(0,rows.size()-visibleRows));
         context.drawTextWithShadow(textRenderer,tr("list"),listLeft,listTop-12,0xFFFFFF);
-        context.fill(listLeft-2,listTop-2,listRight,listBottom,0x88000000);
+        context.fill(listLeft-2,listTop-2,listRight,listBottom,0x9007080D);
         for(int i=scroll;i<Math.min(rows.size(),scroll+visibleRows);i++) {
             int y=listTop+(i-scroll)*rowH;
-            if(i==selected) context.fill(listLeft-1,y-1,listRight-1,y+rowH,0xAA365B78);
+            if(i==selected) context.fill(listLeft-1,y-1,listRight-1,y+rowH,0xFF293139);
             String line=textRenderer.trimToWidth((i+1)+". "+formatRow(rows.get(i)),listWidth-8);
             context.drawText(textRenderer,line,listLeft+3,y,0xFFFFFF,false);
         }
 
         String selectionLabel=rows.isEmpty()?"": " " + (selected+1) + "/" + rows.size();
         context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr("order").getString()+selectionLabel,Math.max(0,visualRight-visualLeft)),visualLeft,listTop-12,0xFFFFFF);
-        context.fill(visualLeft-2,visualTop-2,visualRight,visualBottom,0x88000000);
+        context.fill(visualLeft-2,visualTop-2,visualRight,visualBottom,0x9007080D);
         context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr(reverse ? "guide_reverse" : "guide").getString(),visualRight-visualLeft-8),visualLeft+4,visualTop+3,0xFFCE78);
 
         if(selected>=0 && selected<rows.size()) {
@@ -123,7 +127,7 @@ public class PriorityCalculatorScreen extends Screen {
                 context.drawBorder(cardX,cardY,cardWidth,cardHeight,borderColor);
 
                 int badgeLeft=cardX+5, badgeTop=cardY+5;
-                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,index==0?0xFFB47A20:0xFF365B78);
+                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,index==0?0xFFE2C28A:0xFF31404C);
                 context.drawCenteredTextWithShadow(textRenderer,Integer.toString(index+1),badgeLeft+15,badgeTop+11,0xFFFFFF);
 
                 int textX=badgeLeft+38, textWidth=Math.max(0,cardRight-textX-6);

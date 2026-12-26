@@ -30,11 +30,13 @@ Add `registrar.register(new SignalLabel());` inside `Features.register`. Add the
 {
   "mc.feature.signal_label.name": "Reference signal",
   "mc.feature.signal_label.description": "Show a reference signal level on the HUD.",
-  "mc.feature.signal_label.usage": "Enable the overlay and change Level with the gear.",
+  "mc.feature.signal_label.usage": "Enable the overlay, then click its row to change Level.",
   "mc.feature.signal_label.power": "Level"
 }
 ```
 
-Run `./gradlew runClient`, enter a world and enable Reference signal. Change Level using the gear. Y + X should hide the value and restore it on the next press.
+For delays, intervals or cooldowns, use `Setting.millis("delay_ms", 250, 0, 5000)` and label it with the unit, for example `"Delay (ms)"`; see the [timing settings](feature-api.md#timing-settings). A feature needs no server component: everything it does must work from the client alone.
+
+Run `./gradlew runClient`, enter a world and enable Reference signal. Click its row to change Level. Y + X should hide the value and restore it on the next press.
 
 For an independent tool window, see [PriorityCalculator](../src/main/java/tw/yuyue/modularcircuit/calculator/PriorityCalculator.java). Implement ScreenProvider and pass the supplied parent to your screen. Restore it in close().

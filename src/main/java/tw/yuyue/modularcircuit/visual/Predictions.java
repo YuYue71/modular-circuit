@@ -3,7 +3,9 @@ package tw.yuyue.modularcircuit.visual;
 import java.util.*;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.block.*;
+import net.minecraft.block.enums.BedPart;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.*;
 import net.minecraft.entity.decoration.EndCrystalEntity;
@@ -14,6 +16,8 @@ import net.minecraft.entity.vehicle.AbstractMinecartEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.TntMinecartEntity;
 import net.minecraft.item.*;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.hit.*;
 import net.minecraft.util.math.*;
 import net.minecraft.world.RaycastContext;
@@ -126,7 +130,7 @@ public final class Predictions {
     record Fall(BlockPos from, BlockPos to) {}
 
     static final class Gravity extends Environment.Area<Fall> {
-        private final Setting<Integer> range = integer("radius", 32, 2, 32);
+        private final Setting<Integer> range = integer("radius", 32, 2, 64);
         private final Setting<Boolean> entities = bool("falling_entities", true);
         Gravity() { options.addAll(List.of(range, entities, opacity, xray, background)); }
         public String id() { return "gravity_preview"; }
@@ -159,42 +163,137 @@ public final class Predictions {
 
     // ---- explosions -------------------------------------------------------------------------
 
+    /**
+     * Previews which blocks an explosion removes, mirroring Explosion.collectBlocksAndDamageEntities (see
+     * analysis/Blast). Sources and their vanilla centers and powers:
+     * TntEntity.explode (center getBodyY(0.0625), power 4), TntBlock.primeTnt (entity spawns at the block's
+     * bottom center and the block becomes air), CreeperEntity.explode (getX/Y/Z, ExplosionRadius * 1 or 2 if
+     * charged), EndCrystalEntity.damage (power 6), TntMinecartEntity.explode (4 + random * 1.5 * min(5, speed),
+     * and while primed rails and blocks under rails resist 0 and survive), BedBlock.onUse and
+     * RespawnAnchorBlock.explode (power 5 at the block center; the used block, and a bed's other half, is
+     * removed first; a wet anchor makes its own cell resist like water).
+     * Limits the client cannot see: the mobGriefing game rule (a creeper keeps blocks when it is off), a
+     * creeper's ExplosionRadius NBT (default 3), unloaded chunks (read as air) and later block changes.
+     */
     static final class Explosions extends Visuals.Overlay {
         private final Setting<Boolean> lit = bool("lit_tnt", true), possible = bool("possible", true);
         private final Setting<Integer> cap = integer("limit", 3000, 100, 20000);
-        private record Source(Vec3d center, float power) {}
+        /** cleared: Blast keys of blocks that vanish before the rays; wet: cleared[0] resists like water. */
+        private record Source(Vec3d center, float low, float high, long[] cleared, boolean wet, boolean rails,
+                              String note, String noteArg) {}
         private Source current;
-        private Blast.Result result;
+        private long[] certainKeys = new long[0], possibleKeys = new long[0];
+        private boolean truncated;
         private int age;
         Explosions() { options.addAll(List.of(lit, possible, cap, opacity, xray, background)); }
         public String id() { return "explosion_preview"; }
-        public void onDisable() { current = null; result = null; }
+        public void onDisable() { current = null; certainKeys = possibleKeys = new long[0]; }
+
+        private static final long[] NONE = new long[0];
+
+        private static Source tnt(Entity e) {
+            return new Source(new Vec3d(e.getX(), e.getBodyY(0.0625), e.getZ()), 4, 4, NONE, false, false, null, null);
+        }
+
+        private static Source minecart(TntMinecartEntity m) {
+            // The client may not receive minecart velocity, so also use the last tick's movement.
+            double dx = m.getX() - m.prevX, dz = m.getZ() - m.prevZ;
+            double speed = Math.sqrt(Math.max(m.getVelocity().horizontalLengthSquared(), dx * dx + dz * dz));
+            float high = (float) (4.0 + 1.5 * Math.min(5.0, speed));
+            return new Source(m.getPos(), 4, high, NONE, false, m.isPrimed(), "mc.ui.explosion_cart", String.format(Locale.ROOT, "%.1f", high));
+        }
+
+        /** RespawnAnchorBlock.hasStillWater. */
+        private static boolean stillWater(ClientWorld w, BlockPos pos) {
+            var f = w.getFluidState(pos);
+            if (!f.isIn(FluidTags.WATER)) return false;
+            if (f.isStill()) return true;
+            return f.getLevel() >= 2 && !w.getFluidState(pos.down()).isIn(FluidTags.WATER);
+        }
 
         Source source(MinecraftClient client) {
             var world = client.world;
             var hit = client.crosshairTarget;
             if (hit instanceof EntityHitResult e) {
                 var target = e.getEntity();
-                if (target instanceof EndCrystalEntity) return new Source(target.getPos(), 6);
-                if (target instanceof CreeperEntity c) return new Source(c.getPos(), c.shouldRenderOverlay() ? 6 : 3);
-                if (target instanceof TntMinecartEntity) return new Source(target.getPos(), 4);
-                if (target instanceof TntEntity) return new Source(target.getPos(), 4);
+                if (target instanceof EndCrystalEntity) return new Source(target.getPos(), 6, 6, NONE, false, false, null, null);
+                if (target instanceof CreeperEntity c) {
+                    float power = 3 * (c.shouldRenderOverlay() ? 2 : 1);
+                    return new Source(c.getPos(), power, power, NONE, false, false, "mc.ui.explosion_creeper", null);
+                }
+                if (target instanceof TntMinecartEntity m) return minecart(m);
+                if (target instanceof TntEntity) return tnt(target);
             }
             if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
                 var pos = b.getBlockPos();
                 var state = world.getBlockState(pos);
-                if (state.isOf(Blocks.TNT)) return new Source(Vec3d.ofBottomCenter(pos), 4);
-                if (state.isOf(Blocks.RESPAWN_ANCHOR) && state.get(RespawnAnchorBlock.CHARGES) > 0 && !RespawnAnchorBlock.isNether(world))
-                    return new Source(Vec3d.ofCenter(pos), 5);
-                if (state.getBlock() instanceof BedBlock && !world.getDimension().bedWorks()) return new Source(Vec3d.ofCenter(pos), 5);
+                if (state.isOf(Blocks.TNT)) {
+                    var center = new Vec3d(pos.getX() + .5, pos.getY() + (double) EntityType.TNT.getHeight() * 0.0625, pos.getZ() + .5);
+                    return new Source(center, 4, 4, new long[]{Blast.key(pos.getX(), pos.getY(), pos.getZ())}, false, false, null, null);
+                }
+                if (state.isOf(Blocks.RESPAWN_ANCHOR) && state.get(RespawnAnchorBlock.CHARGES) > 0 && !RespawnAnchorBlock.isNether(world)) {
+                    boolean wet = world.getFluidState(pos.up()).isIn(FluidTags.WATER);
+                    for (var side : Direction.Type.HORIZONTAL) wet |= stillWater(world, pos.offset(side));
+                    return new Source(Vec3d.ofCenter(pos), 5, 5, new long[]{Blast.key(pos.getX(), pos.getY(), pos.getZ())}, wet, false, null, null);
+                }
+                if (state.getBlock() instanceof BedBlock && !world.getDimension().bedWorks()) {
+                    // BedBlock.onUse works from the head half and removes both halves before exploding.
+                    var head = state.get(BedBlock.PART) == BedPart.HEAD ? pos : pos.offset(state.get(BedBlock.FACING));
+                    var headState = world.getBlockState(head);
+                    if (headState.getBlock() instanceof BedBlock) {
+                        var foot = head.offset(headState.get(BedBlock.FACING).getOpposite());
+                        boolean both = world.getBlockState(foot).getBlock() instanceof BedBlock;
+                        long h = Blast.key(head.getX(), head.getY(), head.getZ());
+                        long[] gone = both ? new long[]{h, Blast.key(foot.getX(), foot.getY(), foot.getZ())} : new long[]{h};
+                        return new Source(head.toCenterPos(), 5, 5, gone, false, false, null, null);
+                    }
+                }
             }
             if (lit.get()) {
                 TntEntity next = null;
                 for (var tnt : world.getEntitiesByClass(TntEntity.class, client.player.getBoundingBox().expand(24), x -> true))
                     if (next == null || tnt.getFuse() < next.getFuse()) next = tnt;
-                if (next != null) return new Source(next.getPos(), 4);
+                if (next != null) return tnt(next);
             }
             return null;
+        }
+
+        /** The world as the explosion rays see it, with the source's own overrides. */
+        private static final class View implements Blast.Resistance {
+            private final ClientWorld world;
+            private final Source source;
+            private final BlockPos.Mutable probe = new BlockPos.Mutable(), above = new BlockPos.Mutable();
+            View(ClientWorld world, Source source) { this.world = world; this.source = source; }
+
+            /** TntMinecartEntity rail rule: a primed cart ignores rails and blocks carrying rails. */
+            private boolean railSpared(BlockState state) {
+                return source.rails && (state.isIn(BlockTags.RAILS) || world.getBlockState(above.set(probe).move(Direction.UP)).isIn(BlockTags.RAILS));
+            }
+
+            public float at(int x, int y, int z) {
+                long k = Blast.key(x, y, z);
+                for (int i = 0; i < source.cleared.length; i++)
+                    if (source.cleared[i] == k) return i == 0 && source.wet ? Blocks.WATER.getBlastResistance() : -1;
+                probe.set(x, y, z);
+                var state = world.getBlockState(probe);
+                var fluid = world.getFluidState(probe);
+                if (state.isAir() && fluid.isEmpty()) return -1;
+                return railSpared(state) ? 0 : Math.max(state.getBlock().getBlastResistance(), fluid.getBlastResistance());
+            }
+
+            public boolean inLimit(int x, int y, int z) { return world.isInBuildLimit(probe.set(x, y, z)); }
+
+            public boolean destroys(int x, int y, int z, float strength) {
+                probe.set(x, y, z);
+                return !railSpared(world.getBlockState(probe));
+            }
+        }
+
+        private static long[] cut(Set<Long> keys, int max) {
+            var out = new long[Math.min(max, keys.size())];
+            int i = 0;
+            for (long k : keys) { if (i == out.length) break; out[i++] = k; }
+            return out;
         }
 
         public void tick() {
@@ -202,24 +301,20 @@ public final class Predictions {
             if (client.world == null || client.player == null) return;
             var s = source(client);
             age++;
-            if (s == null) { current = null; result = null; return; }
-            if (current != null && s.center.squaredDistanceTo(current.center) < .01 && s.power == current.power && age < 40) return;
+            if (s == null) { onDisable(); return; }
+            if (current != null && s.center.squaredDistanceTo(current.center) < .01 && s.low == current.low && s.high == current.high
+                    && s.rails == current.rails && age < 40) return;
             current = s;
             age = 0;
-            var world = client.world;
-            var probe = new BlockPos.Mutable();
-            result = Blast.compute(s.center.x, s.center.y, s.center.z, s.power, (x, y, z) -> {
-                probe.set(x, y, z);
-                var state = world.getBlockState(probe);
-                var fluid = world.getFluidState(probe);
-                if (state.isAir() && fluid.isEmpty()) return -1;
-                return Math.max(state.getBlock().getBlastResistance(), fluid.getBlastResistance());
-            }, cap.get());
+            var result = Blast.compute(s.center.x, s.center.y, s.center.z, s.low, s.high, new View(client.world, s), cap.get());
+            certainKeys = cut(result.certain(), cap.get());
+            possibleKeys = cut(result.possible(), cap.get() - certainKeys.length);
+            truncated = result.truncated() || certainKeys.length < result.certain().size() || possibleKeys.length < result.possible().size();
         }
 
         void draw(WorldRenderContext ctx, Painter p) {
-            if (current == null || result == null) return;
-            double radius = current.power * 2;
+            if (current == null) return;
+            double radius = current.high * 2;
             var c = current.center;
             for (int axis = 0; axis < 3; axis++) {
                 Vec3d prev = null;
@@ -230,17 +325,20 @@ public final class Predictions {
                     prev = next;
                 }
             }
-            for (long k : result.certain()) p.outline(new Box(new BlockPos(Blast.x(k), Blast.y(k), Blast.z(k))).contract(.04), 0xFF4D4D);
-            if (possible.get())
-                for (long k : result.possible()) p.outline(new Box(new BlockPos(Blast.x(k), Blast.y(k), Blast.z(k))).contract(.08), 0xFFD24D);
-            p.entityLabel(c.add(0, 1.2, 0), 0, result.certain().size() + " / " + (result.certain().size() + result.possible().size()), 0xFFFFFF);
+            // Each block that would be destroyed gets a frame inset inside it: red for certain, yellow for possible.
+            boolean maybe = possible.get();
+            p.insetMarks(certainKeys, certainKeys.length, 0xFF4D4D);
+            if (maybe) p.insetMarks(possibleKeys, possibleKeys.length, 0xFFD24D);
+            int total = certainKeys.length + (maybe ? possibleKeys.length : 0);
+            p.entityLabel(c.add(0, 1.2, 0), 0, certainKeys.length + " / " + total + (truncated ? "+" : ""), 0xFFFFFF);
+            if (current.note != null) p.entityLabel(c.add(0, 1.2, 0), 1, I18n.translate(current.note, current.noteArg), 0xFFD24D);
         }
     }
 
     // ---- motion vectors ---------------------------------------------------------------------
 
     static final class Motion extends Visuals.Overlay implements HudRenderer {
-        private final Setting<Integer> range = integer("radius", 64, 4, 64);
+        private final Setting<Integer> range = integer("radius", 64, 4, 128);
         private final Setting<Boolean> living = bool("living", true), speed = bool("speed", true), self = bool("self", true);
         private final Setting<String> place = choice("self_position", "hotbar_right", "hotbar_right", "bottom_right", "bottom_left", "top_left", "top_right", "crosshair");
         private final Setting<Integer> size = integer("self_scale", 75, 50, 150), fade = integer("self_opacity", 70, 20, 100);

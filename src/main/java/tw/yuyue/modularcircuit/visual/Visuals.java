@@ -32,9 +32,12 @@ public final class Visuals {
         ScreenFilters.register(registrar);
         ItemViews.register(registrar);
         Predictions.register(registrar);
+        registrar.register(new UpdateRangeView());
         var legend = new OverlayLegend();
         registrar.register(legend);
         registrar.register(legend.solo);
+        registrar.register(new OverlayStyle());
+        registrar.register(new PerfMonitor());
     }
 
     public static boolean sharedRange(Feature f) { return f instanceof Nearby; }
@@ -75,7 +78,7 @@ public final class Visuals {
         }
         public void renderWorld(WorldRenderContext ctx) {
             if (MinecraftClient.getInstance().options.hudHidden) return;
-            try (var painter = new Painter(ctx, xray.get(), opacity.get(), background.get())) { painter.layer=id(); draw(ctx, painter); }
+            try (var painter = new Painter(ctx, OverlayStyle.xray(xray.get()), OverlayStyle.opacity(opacity.get()), OverlayStyle.background(background.get()))) { painter.layer=id(); draw(ctx, painter); }
         }
         abstract void draw(WorldRenderContext ctx, Painter p);
     }

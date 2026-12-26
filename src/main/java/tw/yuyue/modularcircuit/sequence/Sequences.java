@@ -316,6 +316,9 @@ public final class Sequences {
         return true;
     }
 
+    /** Whether a recording or replay is running; automation must not insert input meanwhile. */
+    public static boolean active() { return playing || recording; }
+
     public static void tick(MinecraftClient client) {
         try { advance(client); }
         catch (java.io.UncheckedIOException e) { storageError(); }

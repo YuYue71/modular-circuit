@@ -7,10 +7,11 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import java.util.function.Consumer;
 
-public abstract class CompactScreen extends Screen {
+/** Base of the tool screens. Themed: vanilla widgets inside are drawn by the theme mixins. */
+public abstract class CompactScreen extends Screen implements tw.yuyue.modularcircuit.gui.theme.Themed {
     protected final Screen parent;
     protected int left, top, span;
-    protected static final int GOLD = 0xffdc83, DIM = 0xb2c4d5, WHITE = 0xffffff, RED = 0xff8888;
+    protected static final int GOLD = 0xe2c28a, DIM = 0x9cabb7, WHITE = 0xe6ebef, RED = 0xffafa4;
 
     protected CompactScreen(Screen parent, String id) {
         super(Text.translatable("mc.feature." + id + ".name"));
@@ -47,9 +48,8 @@ public abstract class CompactScreen extends Screen {
     protected int titleWidth() { return span; }
 
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
-        if (client.world == null) super.renderBackground(ctx, mx, my, delta);
-        ctx.fill(0, 0, width, height, 0x99000000);
-        ctx.fill(left-6, top, left+span+6, height-top, 0xdb101a25);
+        tw.yuyue.modularcircuit.gui.theme.Theme.backdrop(ctx, width, height, delta);
+        tw.yuyue.modularcircuit.gui.theme.Theme.glass(ctx, left-8, Math.max(2, top-2), span+16, height-2*Math.max(2, top-2));
         line(ctx, 0, 6, titleWidth(), title.getString(), GOLD);
     }
 

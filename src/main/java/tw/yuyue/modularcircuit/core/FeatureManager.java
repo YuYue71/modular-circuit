@@ -88,6 +88,11 @@ public final class FeatureManager implements FeatureRegistrar {
         if (f instanceof ToggleFeature t && t.defaultEnabled()) enabled.add(f.id());
     }
 
+    private boolean uiBlur = true;
+    /** Frosted backdrop of the settings screens, stored in general.uiBlur. */
+    public boolean uiBlur() { return uiBlur; }
+    public void setUiBlur(boolean on) { uiBlur = on; changed(); }
+
     public void setMenuKey(String key) { menuKey = key; changed(); }
     public void setMasterKey(String key) { masterKey = key; changed(); }
     public void setKey(Feature f, String key) {
@@ -190,12 +195,32 @@ public final class FeatureManager implements FeatureRegistrar {
         if (saveDelay > 0 && --saveDelay == 0) save();
     }
 
+    /**
+     * Per-feature cost in nanoseconds, summed per callback type since the last reset. Only collected
+     * while profiling is on (the performance monitor), so normal play pays nothing.
+     */
+    public static volatile boolean profiling;
+    private static final Map<String, long[]> COST = new HashMap<>();
+    public static synchronized Map<String, long[]> takeCosts() {
+        var copy = new HashMap<String, long[]>();
+        COST.forEach((k, v) -> copy.put(k, v.clone()));
+        COST.clear();
+        return copy;
+    }
+
     public <T> void dispatch(Class<T> type, Consumer<T> callback) {
         if (running.isEmpty()) return;
+        boolean measure = profiling;
+        int slot = type == ContinuousFeature.class ? 0 : type == WorldRenderer.class ? 1 : 2;
         for (ContinuousFeature c : List.copyOf(running.values())) {
             if (!active(c) || !type.isInstance(c)) continue;
+            long start = measure ? System.nanoTime() : 0;
             try { callback.accept(type.cast(c)); }
             catch (RuntimeException e) { fail(c, e); }
+            if (measure) {
+                long spent = System.nanoTime() - start;
+                synchronized (FeatureManager.class) { COST.computeIfAbsent(c.id(), k -> new long[3])[slot] += spent; }
+            }
         }
     }
 
@@ -263,6 +288,55 @@ public final class FeatureManager implements FeatureRegistrar {
         entries.remove("update_order");
     }
 
+    /**
+     * 2.0 merged Rapid Fire (bow_spam) into Fast Use: an enabled Rapid Fire turns Fast Use on with the bow toggle on,
+     * a disabled one leaves the bow toggle off, its charge time becomes the bow charge time and its keybind carries
+     * over when Fast Use has none. The old entry is dropped, as with the other merges.
+     */
+    private void migrateBowSpam(JsonObject entries) {
+        if (!registry.containsKey("fast_use") || registry.containsKey("bow_spam")
+                || !(entries.get("bow_spam") instanceof JsonObject old)) return;
+        JsonObject use=child(entries,"fast_use");
+        JsonObject settings=child(use,"settings");
+        boolean enabled=bool(old,"enabled",false);
+        if (enabled) use.addProperty("enabled",true);
+        if (!settings.has("bow")) settings.addProperty("bow",enabled);
+        if (!settings.has("bow_charge_ms") && old.get("settings") instanceof JsonObject previous) {
+            // charge_ms is milliseconds, the 1.x charge_ticks is game ticks; the new setting spans 200 to 1000 ms.
+            Double ms=number(previous,"charge_ms");
+            Double ticks=number(previous,"charge_ticks");
+            if (ms==null && ticks!=null) ms=ticks*50;
+            if (ms!=null) settings.addProperty("bow_charge_ms",(int) Math.round(Math.max(200,Math.min(1000,ms))));
+        }
+        if (text(use,"hotkey","").isBlank() && !text(old,"hotkey","").isBlank()) {
+            use.addProperty("hotkey",text(old,"hotkey",""));
+            use.addProperty("mode",text(old,"mode","toggle"));
+        }
+        entries.remove("bow_spam");
+    }
+
+    /**
+     * Speed Mine's boost used to include skipping the 5 tick pause between blocks; the pause is now its own
+     * break_cooldown_ms (default 0). A saved boost of false meant the vanilla pause, so it becomes 250 ms.
+     */
+    private void migrateBreakCooldown(JsonObject entries) {
+        if (!registry.containsKey("speed_mine") || !(entries.get("speed_mine") instanceof JsonObject mine)
+                || !(mine.get("settings") instanceof JsonObject settings)
+                || settings.has("break_cooldown_ms") || !settings.has("boost")) return;
+        if (settings.get("boost") instanceof JsonPrimitive p && p.getAsString().equals("false"))
+            settings.addProperty("break_cooldown_ms",250);
+    }
+
+    private static Double number(JsonObject obj, String key) {
+        if (!(obj.get(key) instanceof JsonPrimitive p)) return null;
+        try {
+            double v=Double.parseDouble(p.getAsString());
+            return Double.isFinite(v) ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public void load() {
         if (data != null) throw new IllegalStateException("Already loaded");
         data = store.load(e -> error.accept("config", e));
@@ -270,6 +344,7 @@ public final class FeatureManager implements FeatureRegistrar {
         master = bool(general, "master", true);
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
+        uiBlur = bool(general, "uiBlur", true);
         JsonObject entries = child(data, "features");
         if (registry.containsKey("visual_mode") && entries.get("visual_mode") instanceof JsonObject overlay) {
             var settings=child(overlay,"settings");
@@ -291,6 +366,8 @@ public final class FeatureManager implements FeatureRegistrar {
         }
         migrateQc(entries);
         migrateOrder(entries);
+        migrateBowSpam(entries);
+        migrateBreakCooldown(entries);
         // Old versions serialized the default cap even when the user never edited it.
         if (registry.containsKey("selective_render") && !entries.has("selective_render")
                 && entries.get("signal_path") instanceof JsonObject path
@@ -320,6 +397,14 @@ public final class FeatureManager implements FeatureRegistrar {
             JsonObject params = child(entry, "settings");
             for (Setting<?> s : f.settings()) {
                 JsonElement value = params.get(s.id());
+                // Renamed settings keep the value saved under an older id, converted when the unit changed
+                // (2.0: game ticks or seconds to milliseconds). The old key stays in the file for downgrades.
+                for (String old : s.aliases()) {
+                    if (value != null) break;
+                    var stored = params.get(old);
+                    if (stored != null && stored.isJsonPrimitive()) value = new JsonPrimitive(s.legacy(old, stored.getAsString()));
+                    else value = stored;
+                }
                 if (value != null && (!value.isJsonPrimitive() || !s.parse(value.getAsString()))) {
                     s.reset();
                     error.accept(f.id(), new IllegalArgumentException(s.id()));
@@ -339,6 +424,7 @@ public final class FeatureManager implements FeatureRegistrar {
         general.addProperty("master", master);
         general.addProperty("openMenu", menuKey);
         general.addProperty("masterKey", masterKey);
+        general.addProperty("uiBlur", uiBlur);
         JsonObject entries = child(next, "features");
         for (Feature f : registry.values()) {
             JsonObject entry = child(entries, f.id());

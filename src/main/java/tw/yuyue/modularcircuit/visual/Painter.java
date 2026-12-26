@@ -13,12 +13,15 @@ import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import tw.yuyue.modularcircuit.analysis.Blast;
 
 /** Render-thread only. LAST no longer has world consumers, so flush our own batches before returning. */
 final class Painter implements AutoCloseable {
     private static final VertexConsumerProvider.Immediate TEXT =
         VertexConsumerProvider.immediate(new BufferBuilder(32768));
     private static final BufferBuilder SHAPES = new BufferBuilder(32768);
+    /** One-pixel GL lines, drawn after SHAPES so they stay on top of translucent fills. */
+    private static final BufferBuilder LINES = new BufferBuilder(8192);
     private static final Direction[] SIDES = Direction.values();
     private static final float HALF_PI = (float) (Math.PI / 2);
     private final TextRenderer font = MinecraftClient.getInstance().textRenderer;
@@ -32,7 +35,7 @@ final class Painter implements AutoCloseable {
     private final ShaderProgram shader = RenderSystem.getShader();
     private final boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
     private final boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
-    private boolean shapes;
+    private boolean shapes, lines;
     String layer = "";
     private String styleLayer;
     private FrameStyle style;
@@ -110,6 +113,22 @@ final class Painter implements AutoCloseable {
                 .rotate(camera.getRotation()).rotateY(2*HALF_PI).translate(0,row*.215f,0);
         // Entity labels stay on their interpolated anchors, independent of block HUD placement.
         if(VisualDisplay.placeLabel(m,.018f,text)) write(m,.018f,text,rgb);
+    }
+
+    /**
+     * An entity's label as a stack of lines kept together: texts[0] sits rise world units above the anchor and
+     * each next line above it (LabelStack.rises). The whole stack moves as one when it would cover another
+     * label, so no line overlaps another (VisualDisplay.placeStack).
+     */
+    void entityStack(Vec3d anchor, double rise, String[] texts, float[] scales, int rgb) {
+        var eye = camera.getPos();
+        double[] rises = LabelStack.rises(scales);
+        var matrices = new ArrayList<Matrix4f>();
+        for (int i = 0; i < texts.length; i++)
+            matrices.add(new Matrix4f(view).translate((float) (anchor.x - eye.x), (float) (anchor.y - eye.y), (float) (anchor.z - eye.z))
+                    .rotate(camera.getRotation()).rotateY(2 * HALF_PI).translate(0, (float) (rise + rises[i]), 0));
+        if (!VisualDisplay.placeStack(matrices, scales, texts)) return;
+        for (int i = 0; i < texts.length; i++) write(matrices.get(i), scales[i], texts[i], rgb);
     }
 
     private void write(Matrix4f m, float scale, String text, int rgb) {
@@ -352,6 +371,55 @@ final class Painter implements AutoCloseable {
         coloredQuad(m, x1, y1, x2, y2, x3, y3, x4, y4, color(rgb));
     }
 
+    /**
+     * A true 1 px aliased line (GL_LINES, no camera-facing strip, no halo), for dense thin guides.
+     * far runs from 0 (full color, opaque) to 1 (the lightest: pale and mostly transparent), so a caller can
+     * encode distance. Depth test and opacity follow the overlay like every other shape.
+     */
+    void hairline(Vec3d from, Vec3d to, int rgb, double far) {
+        var eye = camera.getPos();
+        phase = to.x + to.y + to.z;
+        int tint = color(rgb);
+        double t = Math.max(0, Math.min(1, far));
+        // Far lines keep 30% of the alpha and drift 55% toward white, so they read as lighter, not just dimmer.
+        int a = (int) ((tint >>> 24) * (1 - .7 * t));
+        int r = lighten(tint >> 16 & 255, t), g = lighten(tint >> 8 & 255, t), b = lighten(tint & 255, t);
+        int argb = a << 24 | r << 16 | g << 8 | b;
+        beginLines();
+        LINES.vertex(view, (float) (from.x - eye.x), (float) (from.y - eye.y), (float) (from.z - eye.z)).color(argb).next();
+        LINES.vertex(view, (float) (to.x - eye.x), (float) (to.y - eye.y), (float) (to.z - eye.z)).color(argb).next();
+    }
+
+    private static int lighten(int channel, double t) { return (int) (channel + (255 - channel) * .55 * t); }
+
+    /**
+     * Marks whole blocks given as Blast keys with a frame inset inside each block (InsetBox): twelve 1 px edges,
+     * so blocks that touch stay readable one by one. Uses the given color as is (no style tint) so two marker
+     * kinds stay distinguishable. The frame lies inside the block, so with depth testing on it is hidden by the
+     * block's own faces: it is meant for see-through overlays.
+     */
+    void insetMarks(long[] keys, int count, int rgb) {
+        var eye = camera.getPos();
+        int edge = dimmed(alpha) << 24 | (rgb & 0xffffff);
+        for (int n = 0; n < count; n++) {
+            long k = keys[n];
+            double[] b = InsetBox.bounds(Blast.x(k), Blast.y(k), Blast.z(k), InsetBox.INSET);
+            beginLines();
+            for (int[] e : InsetBox.EDGES) {
+                double[] from = InsetBox.corner(b, e[0]), to = InsetBox.corner(b, e[1]);
+                LINES.vertex(view, (float) (from[0] - eye.x), (float) (from[1] - eye.y), (float) (from[2] - eye.z)).color(edge).next();
+                LINES.vertex(view, (float) (to[0] - eye.x), (float) (to[1] - eye.y), (float) (to[2] - eye.z)).color(edge).next();
+            }
+        }
+    }
+
+    private void beginLines() {
+        if (!lines) {
+            LINES.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+            lines = true;
+        }
+    }
+
     private void beginShapes() {
         if (!shapes) {
             SHAPES.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
@@ -379,6 +447,19 @@ final class Painter implements AutoCloseable {
                 RenderSystem.defaultBlendFunc();
                 RenderSystem.setShader(GameRenderer::getPositionColorProgram);
                 BufferRenderer.drawWithGlobalProgram(SHAPES.end());
+                RenderSystem.depthMask(true);
+            }
+            if (lines) {
+                // Real 1 px lines without smoothing; the quad batch above is already flushed.
+                RenderSystem.depthMask(false);
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShader(GameRenderer::getPositionColorProgram);
+                RenderSystem.lineWidth(1.0F);
+                boolean smooth = GL11.glIsEnabled(GL11.GL_LINE_SMOOTH);
+                if (smooth) GL11.glDisable(GL11.GL_LINE_SMOOTH);
+                BufferRenderer.drawWithGlobalProgram(LINES.end());
+                if (smooth) GL11.glEnable(GL11.GL_LINE_SMOOTH);
                 RenderSystem.depthMask(true);
             }
             // A font atlas switch can flush TEXT immediately. Queue glyphs only after all backdrops.
