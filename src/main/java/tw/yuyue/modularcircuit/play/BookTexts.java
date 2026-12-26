@@ -32,7 +32,8 @@ import net.minecraft.text.Style;
  * BookEditScreen page filter accepts text while length() < 1024 and TextRenderer.getWrappedLinesHeight(text, 114)
  * <= 128, that is 14 lines of 9 px; BookScreen shows the same 128 / 9 lines; BookEditScreen.appendNewPage stops at
  * 100 pages and ServerPlayNetworkHandler.onBookUpdate keeps only the first 100.
- * Depends on: FabricLoader (config folder), TextHandler (client font). Used by: BookBot, BookTextScreen.
+ * Depends on: FabricLoader (config folder), TextHandler (client font). Used by: BookBot, BookTextScreen, and for
+ * file reads and writes by SongTexts.
  * Client thread only.
  */
 final class BookTexts {
@@ -129,8 +130,10 @@ final class BookTexts {
     }
 
     /** Reads a text; a missing file reads as empty with a null stamp. */
-    static Loaded read(String name) throws IOException {
-        Path path = require(name);
+    static Loaded read(String name) throws IOException { return read(require(name)); }
+
+    /** Reads a text file (also SongTexts'); a missing file reads as empty with a null stamp. Over 1 MiB: TooLarge. */
+    static Loaded read(Path path) throws IOException {
         // Stamp before reading: a write in between then shows up as a change on the next poll.
         Stamp stamp = stamp(path);
         if (stamp == null) return new Loaded("", false, false, null);
@@ -161,7 +164,11 @@ final class BookTexts {
      * an emoji in the editor) with '?' instead of failing the save.
      */
     static Stamp write(String name, String text, boolean crlf, boolean bom) throws IOException {
-        Path path = require(name);
+        return write(require(name), text, crlf, bom);
+    }
+
+    /** write() for a file path (also SongTexts'). */
+    static Stamp write(Path path, String text, boolean crlf, boolean bom) throws IOException {
         // A linked file is replaced at its target, so the link keeps pointing at the current text.
         if (Files.isSymbolicLink(path)) path = path.toRealPath();
         Files.createDirectories(path.getParent());
@@ -181,18 +188,21 @@ final class BookTexts {
     }
 
     /** Creates an empty text; fails when the file exists. */
-    static void create(String name) throws IOException {
-        Path path = require(name);
+    static void create(String name) throws IOException { create(require(name)); }
+
+    static void create(Path path) throws IOException {
         Files.createDirectories(path.getParent());
         Files.write(path, new byte[0], StandardOpenOption.CREATE_NEW);
     }
 
     /** Renames a text; fails when the target exists. A text with no file yet only changes its name. */
-    static void rename(String from, String to) throws IOException {
-        Path source = require(from), target = require(to);
+    static void rename(String from, String to) throws IOException { rename(require(from), require(to)); }
+
+    /** rename() for file paths (also SongTexts'). */
+    static void rename(Path source, Path target) throws IOException {
         if (source.equals(target) || !Files.exists(source, LinkOption.NOFOLLOW_LINKS)) return;
         Files.createDirectories(target.getParent());
-        if (from.equalsIgnoreCase(to) && source.getParent().equals(target.getParent())) {
+        if (source.getFileName().toString().equalsIgnoreCase(target.getFileName().toString()) && source.getParent().equals(target.getParent())) {
             // Case-only rename: case-insensitive file systems see one file, so go through a temporary name.
             Path temp = source.resolveSibling(".rename-" + System.nanoTime() + ".tmp");
             Files.move(source, temp);
@@ -203,6 +213,31 @@ final class BookTexts {
     }
 
     static void delete(String name) throws IOException { Files.deleteIfExists(require(name)); }
+
+    /** Book Bot's texts for TextFileScreen (2.1); the active text is Book Bot's text setting. */
+    static TextLibrary library(BookBot bot) {
+        return new TextLibrary() {
+            public String prefix() { return "book"; }
+            public String defaultName() { return DEFAULT; }
+            public int nameLength() { return NAME_LENGTH; }
+            public int maxChars() { return MAX_CHARS; }
+            public boolean valid(String name) { return BookTexts.valid(name); }
+            public String canonical(String name) { return BookTexts.canonical(name); }
+            public String typed(String input, String renaming) {
+                String s = input.strip();
+                return BookTexts.valid(s) ? BookTexts.canonical(s) : null;
+            }
+            public Path path(String name) { return BookTexts.path(name); }
+            public List<String> names(String active) throws IOException { return BookTexts.names(active); }
+            public Loaded read(String name) throws IOException { return BookTexts.read(name); }
+            public Stamp write(String name, String text, boolean crlf, boolean bom) throws IOException { return BookTexts.write(name, text, crlf, bom); }
+            public void create(String name) throws IOException { BookTexts.create(name); }
+            public void rename(String from, String to) throws IOException { BookTexts.rename(from, to); }
+            public void delete(String name) throws IOException { BookTexts.delete(name); }
+            public String active() { return bot.active(); }
+            public void activate(String name) { bot.activate(name); }
+        };
+    }
 
     /**
      * Pages of a text as [start, end) offsets, at most 100 pages. cut is the offset of the first character left out

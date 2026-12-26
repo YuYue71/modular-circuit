@@ -21,6 +21,15 @@ public final class Draw {
         try (var p = new Painter(ctx, true, 95, 47)) { p.entityLabel(at, 0, text, rgb); }
     }
 
+    /** One label of a batch drawn by labels(). */
+    public record Label(Vec3d at, String text, int rgb) {}
+
+    /** Many labels in one painter pass (2.1), such as the notes of a note block stage, instead of one pass each. */
+    public static void labels(WorldRenderContext ctx, List<Label> labels) {
+        if (labels.isEmpty()) return;
+        try (var p = new Painter(ctx, true, 95, 47)) { for (var l : labels) p.entityLabel(l.at(), 0, l.text(), l.rgb()); }
+    }
+
     /** Three great circles of a sphere, such as the reach of a distance-limited entity selector (2.0). */
     public static void sphere(WorldRenderContext ctx, Vec3d center, double radius, int rgb, boolean xray, String layer) {
         if (!(radius > 0)) return;

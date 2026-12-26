@@ -1,77 +1,89 @@
 package tw.yuyue.modularcircuit.play;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.NoteBlock;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import tw.yuyue.modularcircuit.api.*;
-import tw.yuyue.modularcircuit.mixin.InteractionAccessor;
-import tw.yuyue.modularcircuit.sequence.ActionReceipt;
+import tw.yuyue.modularcircuit.play.note.*;
+import tw.yuyue.modularcircuit.visual.Draw;
 import static tw.yuyue.modularcircuit.api.Setting.*;
 
 // 1.6.2 notebot; its own file since 2.0, still registered by Routine.register.
 
 /**
- * Plays config/modular_circuit/notebot/<song>.txt on note blocks in reach. Each line is "tick pitch" or
- * "tick pitch instrument" (pitch 0-24, tick in game ticks of the song). It first tunes one note block per needed
- * note, then plays them. Survival only: a hit in creative destroys the block, adventure and spectator ignore it.
- *
- * Both steps send packets directly instead of clicking through the interaction manager, so the camera, the hand
- * and the player's own break progress stay untouched and the same block can sound again and again, or in a chord:
- *  - Tune: PlayerInteractBlockC2SPacket on a block face. The server cycles the pitch once per accepted packet
- *    (ServerPlayNetworkHandler.onPlayerInteractBlock -> ServerPlayerInteractionManager.interactBlock ->
- *    NoteBlock.onUse). The clicks are sent in bursts and the result is checked once the server acknowledged them.
- *  - Play: PlayerActionC2SPacket START_DESTROY_BLOCK, then ABORT_DESTROY_BLOCK in the same tick. A survival start
- *    that does not finish the block calls NoteBlock.onBlockBreakStart, which plays the note, and the abort
- *    clears the mining state again (ServerPlayerInteractionManager.processBlockBreakingAction).
- * The server checks reach (eye to block centre, 6 blocks) in both handlers; the feature stays inside the client's
- * own reach, which is shorter.
- *
- * Timing is in milliseconds (2.0): the song runs on the system clock at its own tempo, scaled by the tempo
- * setting, and notes due within half a client tick are sent on the current tick, like Pace does.
- * Depends on: Act, Pace (tuning bursts), ActionReceipt (acknowledged tune clicks), mixin InteractionAccessor.
+ * Plays a song from config/modular_circuit/notebot/ on the note blocks in reach (2.1: text songs with note names,
+ * chords and arpeggios, NBS and MIDI files; see play.note). Steps: read the file (Songs), apply the song's own
+ * arrangement (Arrangement from SongSettings: parts moved to other instruments or muted, transposed; edited in
+ * SongSetupScreen), place it on note blocks
+ * (Fit: other instruments or octaves for notes out of range, the "any instrument" mode, arpeggios), assign and tune
+ * blocks (Tuner, Assign: the most used notes keep a block when there are too few, blocks already on the right note
+ * first), then play on the system clock at the song's tempo scaled by the tempo setting; notes due within half a
+ * client tick are sent on the current tick, like Pace does. Marks show each assigned block: red until tuned, green
+ * when tuned, orange while it sounds, with its note above.
+ * Packets, reach and the survival-only rule are Tuner's. The song manager (SongTextScreen) opens from the feature row,
+ * and the keyboard (NoteKeyboardScreen, child feature note_keyboard) plays the blocks by hand. The stage builder
+ * (NoteStage, child feature notebot_stage) places missing note blocks; playback waits while it works and starts
+ * over with the new blocks when it is done.
+ * Depends on: Tuner, SongTexts, SongTextScreen, NoteKeyboardScreen, NoteStage, play.note (SongSettings), Act,
+ * visual.Draw.
  */
-final class Notebot implements ToggleFeature {
-    private record Note(int tick, int pitch, String instrument) {}
-    /** Length of a game tick in the song file, in milliseconds. */
-    private static final int TICK_MS = 50;
-    /** Pitches a note block cycles through. */
-    private static final int PITCHES = 25;
-    /** Most tune clicks sent in one client tick. */
-    private static final int BURST = 25;
+final class Notebot implements ToggleFeature, WorldRenderer, SettingsScreenProvider {
     /** Half a client tick in milliseconds: a note this close to due is played now (see Pace). */
     private static final long SLACK_MS = 25;
-    /** Longest wait for the server to acknowledge tune clicks before the pitches are read again, in milliseconds. */
-    private static final long ACK_TIMEOUT_MS = 5000;
+    /** How long a struck block stays orange, in milliseconds. */
+    private static final long STRUCK_MS = 150;
+    private static final int RED = 0xFF6B6B, GREEN = 0x7FC9B3, ORANGE = 0xFFB347;
 
-    private final Setting<String> song = string("song", "song", 64);
+    private final Setting<String> song = string("song", SongTexts.DEFAULT, SongTexts.NAME_LENGTH);
     private final Setting<Boolean> loop = bool("loop", false);
     private final Setting<Integer> tempo = integer("tempo", 100, 25, 400);
+    private final Setting<String> mode = choice("instrument_mode", "exact", "exact", "any");
+    private final Setting<Boolean> switchVoices = bool("switch_instruments", true);
+    private final Setting<Boolean> shiftOctaves = bool("shift_octaves", true);
+    private final Setting<Integer> arpeggio = millis("arpeggio_ms", 0, 0, 1000);
+    private final Setting<Boolean> arpeggioDown = bool("arpeggio_down", false);
+    private final Setting<Integer> minVelocity = integer("midi_min_velocity", 0, 0, 100);
     private final Setting<Integer> tuneDelay = millis("tune_delay_ms", 50, 0, 1000);
     private final Setting<Integer> startDelay = millis("start_delay_ms", 1000, 0, 10000);
-    private final List<Note> notes = new ArrayList<>();
-    private final Map<String, BlockPos> assigned = new HashMap<>();
-    /** Tune clicks still to send per block; empty once all are sent (or before pitches are read). */
-    private final Map<BlockPos, Integer> todo = new LinkedHashMap<>();
-    private final Pace tunePace = new Pace();
-    /** The world the tuning belongs to; a new world (dimension change) starts over. */
-    private ClientWorld world;
-    /** Last sequence of the tune clicks sent, and when; -1 when none is waiting for an acknowledgement. */
-    private int awaitedSequence = -1;
-    private long awaitedAt;
+    private final Setting<Boolean> marks = bool("marks", true);
+    private final Setting<Boolean> labels = bool("note_labels", true);
+
+    /** Manual play; its hotkey opens the keyboard screen. Registered next to Notebot by Routine.register. */
+    final ScreenProvider keyboard = new ScreenProvider() {
+        public String id() { return "note_keyboard"; }
+        public String category() { return "other"; }
+        public String subcategory() { return "building"; }
+        public String parentId() { return "notebot"; }
+        public boolean requiresWorld() { return true; }
+        public Screen createScreen(Screen parent) { return new NoteKeyboardScreen(parent, tuneDelay::get); }
+    };
+
+    /** Per-song arrangements and stages (2.1); shared with the screens and the stage builder. */
+    final SongSettings songSettings = new SongSettings(dir().resolve("songs.json"));
+    /** Turns features on from the screens (the stage preview, playing after a build); set by Routine.register. */
+    FeatureRegistrar registrar = f -> {};
+    final NoteStage stage = new NoteStage(this);
+
+    private List<Fit.Play> notes = List.of();
+    private final Tuner tuner = new Tuner();
+    /** Whether the feature runs; the stage builder restarts playback only then. */
+    private boolean running;
+    /** The stage builder was working on the last tick: when it stops, the song is loaded again with the new blocks. */
+    private boolean stageBusy;
+    /** When each block last sounded, for the orange mark. */
+    private final Map<BlockPos, Long> struck = new HashMap<>();
+    /** Blocks struck in the current client tick: the server plays a block once per tick anyway. */
+    private final Set<BlockPos> thisTick = new HashSet<>();
     private int index;
     /** Song time in milliseconds at the song's own tempo; the start delay is counted separately. */
     private double songMs;
@@ -79,188 +91,225 @@ final class Notebot implements ToggleFeature {
     private double delayLeft;
     private long lastNanos;
     private boolean playing;
+    /** Ticks spent tuned but silent in creative; the notice repeats every 2 seconds while it lasts. */
+    private int mutedTicks;
 
     public String id() { return "notebot"; }
     public String category() { return "other"; }
     public String subcategory() { return "building"; }
     public boolean requiresWorld() { return true; }
-    public List<Setting<?>> settings() { return List.of(song, loop, tempo, tuneDelay, startDelay); }
+    public List<Setting<?>> settings() {
+        return List.of(song, loop, tempo, mode, switchVoices, shiftOctaves, arpeggio, arpeggioDown, minVelocity, tuneDelay, startDelay, marks, labels);
+    }
+    public Screen settingsScreen(Screen parent) { return new SongTextScreen(parent, this); }
+
+    @Override public Text settingsScreenLabel() { return Text.translatable("mc.ui.notebot_open_label"); }
+
+    /** Whether Notebot is switched on (it may still be waiting for blocks or survival). */
+    boolean playing() { return registrar.enabled(this); }
+
+    /**
+     * The Play button of the songs and setup screens: switches Notebot on and closes the screens, so the song is
+     * heard right away and the marks are in view; or switches it off.
+     */
+    void togglePlay() {
+        boolean on = !playing();
+        registrar.setEnabled(this, on);
+        if (on) MinecraftClient.getInstance().setScreen(null);
+    }
 
     static Path dir() { return FabricLoader.getInstance().getConfigDir().resolve("modular_circuit").resolve("notebot"); }
 
+    String songName() { return SongTexts.canonical(song.get()); }
+    /** Makes a song the one to play; saved with the other settings when the settings screen closes. */
+    void selectSong(String name) { song.parse(name); }
+    int minVelocity() { return minVelocity.get(); }
+    Fit.Options fitOptions() {
+        return new Fit.Options(switchVoices.get(), shiftOctaves.get(), mode.get().equals("any"), arpeggio.get(), arpeggioDown.get());
+    }
+
+    /** A song read, arranged and fitted with the current settings (2.1). */
+    record Prepared(Song read, Song arranged, Fit.Result fit) {
+        /** How often each (voice, note) sounds: who keeps a block when there are too few. */
+        Map<Assign.Key, Integer> uses() {
+            var uses = new HashMap<Assign.Key, Integer>();
+            for (var p : fit.notes()) uses.merge(new Assign.Key(p.voice(), p.note()), 1, Integer::sum);
+            return uses;
+        }
+    }
+
+    /** Reads a song file and applies its arrangement and Fit; null when the file is missing. */
+    Prepared prepare(String name) throws IOException, SongFormatException {
+        Path file = SongTexts.path(name);
+        if (file == null || !Files.isRegularFile(file)) return null;
+        var read = Songs.read(file, minVelocity.get());
+        var arranged = songSettings.arrangement(name).apply(read);
+        return new Prepared(read, arranged, Fit.fit(arranged, fitOptions()));
+    }
+
     public void onEnable() {
-        notes.clear();
-        reset();
-        String name = song.get().replaceAll("[^A-Za-z0-9_\\-]", "");
+        running = true;
+        stop();
+        lastNanos = System.nanoTime();
+        if (stage.busy()) stageBusy = true;
+        else load();
+    }
+
+    public void onDisable() { running = false; stop(); }
+
+    /** Starts the song over from the file (after the arrangement changed or a stage was built); only while running. */
+    void reload() {
+        if (!running) return;
+        stop();
+        load();
+    }
+
+    boolean running() { return running; }
+
+    /** Forgets the song, the tuning and the playback position; the feature stays on but idle. */
+    private void stop() {
+        notes = List.of();
+        tuner.reset();
+        struck.clear();
+        mutedTicks = 0;
+        playing = false;
+        index = 0; songMs = 0; delayLeft = 0;
+    }
+
+    /** Reads and places the song, reports what was skipped or moved, and starts the tuning. */
+    private void load() {
+        String name = songName();
         try {
             Files.createDirectories(dir());
-            Path file = dir().resolve(name + ".txt");
-            if (!Files.exists(file)) { Act.tell("mc.ui.notebot_missing", file.toString()); return; }
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                var parts = line.trim().split("[\\s,;]+");
-                if (parts.length < 2 || parts[0].startsWith("#")) continue;
-                try {
-                    int t = Integer.parseInt(parts[0]), p = Integer.parseInt(parts[1]);
-                    if (t >= 0 && p >= 0 && p < PITCHES) notes.add(new Note(t, p, parts.length > 2 ? parts[2].toLowerCase(Locale.ROOT) : ""));
-                } catch (NumberFormatException ignored) {}
-            }
-            notes.sort(Comparator.comparingInt(Note::tick));
-            if (notes.isEmpty()) Act.tell("mc.ui.notebot_empty");
-        } catch (Exception e) {
+            var prepared = prepare(name);
+            if (prepared == null) { Act.tell("mc.ui.notebot_missing", name); return; }
+            var fit = prepared.fit();
+            report(prepared.read(), fit);
+            if (fit.notes().isEmpty()) { Act.tell("mc.ui.notebot_empty"); return; }
+            notes = fit.notes();
+            tuner.begin(prepared.uses());
+        } catch (SongFormatException e) {
+            Act.tell("mc.ui.notebot_error_" + e.key(), e.detail());
+        } catch (IOException e) {
             Act.tell("mc.ui.book_bot_error", e.getClass().getSimpleName());
         }
     }
 
-    /** Forgets the tuning and the playback position, not the loaded song. */
-    private void reset() {
-        assigned.clear(); todo.clear(); tunePace.reset();
-        awaitedSequence = -1; index = 0; songMs = 0; delayLeft = 0; playing = false; world = null;
-        lastNanos = System.nanoTime();
+    /** Chat lines for what the reader skipped and what Fit moved or dropped; nothing when the song read cleanly. */
+    private static void report(Song read, Fit.Result fit) {
+        int lines = 0;
+        Song.Issue first = null;
+        for (var issue : read.issues()) {
+            if (issue.line() > 0) { lines++; if (first == null) first = issue; }
+            else Tuner.chat("mc.ui.notebot_issue_" + issue.key(), issue.detail());
+        }
+        if (first != null) Tuner.chat("mc.ui.notebot_issue_lines", lines, first.line(), SongTextScreen.issueText(first));
+        if (fit.switched() + fit.shifted() + fit.dropped() > 0) Tuner.chat("mc.ui.notebot_fit", fit.switched(), fit.shifted(), fit.dropped());
     }
-
-    private static String key(Note n) { return n.instrument + ":" + n.pitch; }
 
     public void tick() {
         var client = MinecraftClient.getInstance();
         var player = client.player;
+        // The stage builder places blocks and swaps items: no tuning or strikes meanwhile, then start over.
+        if (stage.busy()) {
+            if (!stageBusy) { stageBusy = true; stop(); }
+            return;
+        }
+        if (stageBusy) { stageBusy = false; stop(); lastNanos = System.nanoTime(); load(); }
         if (player == null || client.world == null || client.interactionManager == null || notes.isEmpty()) return;
         long now = System.nanoTime();
         double dtMs = (now - lastNanos) / 1_000_000.0;
         lastNanos = now;
+        thisTick.clear();
         if (client.currentScreen != null) return;
-        // The feature never breaks anything on purpose: creative destroys the block on START, adventure and
-        // spectator ignore it (ServerPlayerInteractionManager.processBlockBreakingAction).
-        var mode = client.interactionManager.getCurrentGameMode();
-        if (mode.isCreative()) { Act.tell("mc.ui.notebot_creative"); notes.clear(); return; }
-        if (mode.isBlockBreakingRestricted()) { Act.tell("mc.ui.notebot_restricted"); notes.clear(); return; }
+        String why = Tuner.blocked(client);
+        if (why != null) { Act.tell(why); stop(); return; }
         // A START or ABORT for another block would cancel the mining the player is doing by hand.
-        if (((InteractionAccessor) client.interactionManager).modularCircuit$breaking()) return;
-        if (client.world != world) { reset(); world = client.world; }
-        if (!playing) { tune(client); return; }
+        if (Tuner.busy(client)) return;
+        // Tuning, and tuning again after a world change: the song then starts over.
+        var state = tuner.tick(client, tuneDelay.get());
+        if (state == Tuner.State.FAILED) { Act.tell("mc.ui.notebot_no_blocks"); stop(); return; }
+        if (state != Tuner.State.READY) { playing = false; return; }
+        // Creative: tuned and waiting; the song starts once the player is in survival (Tuner.silent).
+        String mute = Tuner.silent(client);
+        if (mute != null) {
+            if (playing || mutedTicks++ % 40 == 0) Act.tell(mute);
+            playing = false;
+            return;
+        }
+        mutedTicks = 0;
+        if (!playing) {
+            playing = true; delayLeft = startDelay.get(); songMs = 0; index = 0;
+            Act.tell("mc.ui.notebot_play", playable());
+            return;
+        }
         if (delayLeft > 0) { delayLeft -= dtMs; return; }
-        songMs += dtMs * tempo.get() / 100.0;
-        while (index < notes.size() && notes.get(index).tick * (double) TICK_MS <= songMs + SLACK_MS * tempo.get() / 100.0) {
-            var pos = assigned.get(key(notes.get(index++)));
-            if (pos == null) continue;
-            if (!strike(client, pos)) return;
+        double rate = tempo.get() / 100.0;
+        songMs += dtMs * rate;
+        var assigned = tuner.assigned();
+        while (index < notes.size() && notes.get(index).ms() <= songMs + SLACK_MS * rate) {
+            var p = notes.get(index++);
+            var pos = assigned.get(new Assign.Key(p.voice(), p.note()));
+            if (pos == null || !thisTick.add(pos)) continue;
+            var result = Tuner.strike(client, pos);
+            if (result == Tuner.Strike.TOOL) { Act.tell("mc.ui.notebot_tool"); stop(); return; }
+            if (result == Tuner.Strike.PLAYED) struck.put(pos, System.currentTimeMillis());
         }
         if (index >= notes.size()) {
-            double length = (notes.get(notes.size() - 1).tick + 1) * (double) TICK_MS;
+            // The song ends a game tick after its last note, so a loop does not play the last and first note at once.
+            double length = notes.get(notes.size() - 1).ms() + 50;
             if (loop.get()) { if (songMs >= length) { songMs -= length; index = 0; } }
-            else { Act.tell("mc.ui.notebot_done"); notes.clear(); }
+            else { Act.tell("mc.ui.notebot_done"); stop(); }
         }
     }
 
-    /**
-     * Plays one note: START then ABORT on the block, each with its own sequence number as the vanilla client sends
-     * them (ClientPlayerInteractionManager.sendSequencedPacket). False stops the song.
-     * Boundaries: a block that is gone, out of reach or silent is skipped; a tool that would break the block in
-     * one hit (the server decides "insta mine" with ServerPlayerInteractionManager's own calcBlockBreakingDelta,
-     * and deletes the block) stops the song. The held slot is synced first, because the server judges the
-     * tool by the slot it knows.
-     */
-    private boolean strike(MinecraftClient client, BlockPos pos) {
-        var player = client.player;
-        var state = client.world.getBlockState(pos);
-        if (!(state.getBlock() instanceof NoteBlock) || !Act.inReach(Vec3d.ofCenter(pos))) return true;
-        // NoteBlock.playNote stays silent for a base-block instrument with a block on top.
-        if (!state.get(NoteBlock.INSTRUMENT).isNotBaseBlock() && !client.world.getBlockState(pos.up()).isAir()) return true;
-        // calcBlockBreakingDelta divides by 5 in the air; the server may still see the player on the ground.
-        float delta = state.calcBlockBreakingDelta(player, client.world, pos) * (player.isOnGround() ? 1 : 5);
-        if (delta >= 1) { Act.tell("mc.ui.notebot_tool"); notes.clear(); return false; }
-        var im = (InteractionAccessor) client.interactionManager;
-        im.modularCircuit$syncSlot();
-        Direction face = Act.face(pos);
-        im.modularCircuit$sendSequenced(client.world, seq -> new PlayerActionC2SPacket(PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, pos, face, seq));
-        im.modularCircuit$sendSequenced(client.world, seq -> new PlayerActionC2SPacket(PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK, pos, face, seq));
-        return true;
+    /** Notes of the song that have a block. */
+    private int playable() {
+        var assigned = tuner.assigned();
+        int n = 0;
+        for (var p : notes) if (assigned.containsKey(new Assign.Key(p.voice(), p.note()))) n++;
+        return n;
     }
 
-    /**
-     * Assigns a note block to each needed note, reads how many clicks each one needs, sends them as interact
-     * packets at the tune delay (several per tick when it is under 50 ms), and reads the pitches again once the
-     * server acknowledged the last click, so a click the server refused is sent again.
-     */
-    private void tune(MinecraftClient client) {
-        if (assigned.isEmpty() && !assign(client)) return;
-        var receipt = (ActionReceipt) client.world;
-        if (awaitedSequence >= 0) {
-            // The server sends the block updates of a click before it acknowledges its sequence in the same tick.
-            if (receipt.modularCircuit$acknowledged() < awaitedSequence && System.currentTimeMillis() - awaitedAt < ACK_TIMEOUT_MS) return;
-            awaitedSequence = -1;
-        }
-        if (todo.isEmpty()) {
-            for (var e : assigned.entrySet()) {
-                int want = Integer.parseInt(e.getKey().substring(e.getKey().indexOf(':') + 1));
-                var pos = e.getValue();
-                var state = client.world.getBlockState(pos);
-                if (!(state.getBlock() instanceof NoteBlock)) { assigned.clear(); return; }
-                int clicks = Math.floorMod(want - state.get(NoteBlock.NOTE), PITCHES);
-                if (clicks > 0) todo.merge(pos, clicks, Integer::sum);
-            }
-            if (todo.isEmpty()) {
-                playing = true; delayLeft = startDelay.get(); songMs = 0; index = 0;
-                Act.tell("mc.ui.notebot_play", notes.size());
-                return;
+    /** Outlines and notes of the assigned blocks (see the class comment). */
+    public void renderWorld(WorldRenderContext ctx) {
+        if (!marks.get() || notes.isEmpty() || tuner.assigned().isEmpty()) return;
+        var world = MinecraftClient.getInstance().world;
+        if (world == null) return;
+        long now = System.currentTimeMillis();
+        var red = new ArrayList<Box>();
+        var green = new ArrayList<Box>();
+        var orange = new ArrayList<Box>();
+        var text = new ArrayList<Draw.Label>();
+        // With several instruments each label names its instrument too (2.1).
+        var voices = new HashSet<Voice>();
+        for (var k : tuner.assigned().keySet()) voices.add(k.voice());
+        boolean mixed = voices.size() > 1;
+        var voiceNames = new EnumMap<Voice, String>(Voice.class);
+        for (var e : tuner.assigned().entrySet()) {
+            var pos = e.getValue();
+            var s = world.getBlockState(pos);
+            if (!(s.getBlock() instanceof NoteBlock)) continue;
+            boolean tuned = s.get(NoteBlock.NOTE) == e.getKey().note();
+            boolean sounding = now - struck.getOrDefault(pos, 0L) < STRUCK_MS;
+            int color = sounding ? ORANGE : tuned ? GREEN : RED;
+            (sounding ? orange : tuned ? green : red).add(new Box(pos).expand(.004));
+            if (labels.get()) {
+                String label = name(e.getKey());
+                var v = e.getKey().voice();
+                if (mixed && v != null) label = voiceNames.computeIfAbsent(v, x -> Tuner.voiceName(x).getString()) + " " + label;
+                text.add(new Draw.Label(Vec3d.ofCenter(pos).add(0, .75, 0), label, color));
             }
         }
-        var player = client.player;
-        // ServerPlayerInteractionManager.interactBlock skips the block's own use while sneaking with anything in hand.
-        if (player.isSneaking() && (!player.getMainHandStack().isEmpty() || !player.getOffHandStack().isEmpty())) return;
-        var im = (InteractionAccessor) client.interactionManager;
-        im.modularCircuit$syncSlot();
-        int burst = tunePace.due(tuneDelay.get(), BURST);
-        for (int sent = 0; sent < burst; ) {
-            BlockPos next = null;
-            for (var pos : todo.keySet()) if (Act.inReach(Vec3d.ofCenter(pos))) { next = pos; break; }
-            if (next == null) break;
-            click(client, next);
-            sent++;
-            if (todo.merge(next, -1, Integer::sum) <= 0) todo.remove(next);
-            if (todo.isEmpty()) break;
-        }
-        if (todo.isEmpty()) { awaitedSequence = receipt.modularCircuit$sent(); awaitedAt = System.currentTimeMillis(); }
+        Draw.outlines(ctx, red, RED, false, id());
+        Draw.outlines(ctx, green, GREEN, false, id());
+        Draw.outlines(ctx, orange, ORANGE, false, id());
+        Draw.labels(ctx, text);
     }
 
-    /**
-     * One right click on a block face. The hit point lies on the face, well inside the server's 1.0000001 limit
-     * around the block centre. A skull-like item on the top face would be placed instead of tuning
-     * (NoteBlock.onUse passes), so a side face is used for it.
-     */
-    private void click(MinecraftClient client, BlockPos pos) {
-        var player = client.player;
-        Direction face = Act.face(pos);
-        if (face == Direction.UP && player.getMainHandStack().isIn(ItemTags.NOTEBLOCK_TOP_INSTRUMENTS)) {
-            Vec3d d = player.getEyePos().subtract(Vec3d.ofCenter(pos));
-            face = MathHelper.abs((float) d.x) < 1e-4 && MathHelper.abs((float) d.z) < 1e-4 ? Direction.NORTH : Direction.getFacing(d.x, 0, d.z);
-        }
-        Direction side = face;
-        Vec3d hit = Vec3d.ofCenter(pos).add(side.getOffsetX() * 0.5, side.getOffsetY() * 0.5, side.getOffsetZ() * 0.5);
-        ((InteractionAccessor) client.interactionManager).modularCircuit$sendSequenced(client.world,
-                seq -> new PlayerInteractBlockC2SPacket(Hand.MAIN_HAND, new BlockHitResult(hit, side, pos, false), seq));
+    /** Note name for a pitched voice (F#4), the note number for drums and voice-less notes. */
+    private static String name(Assign.Key key) {
+        var v = key.voice();
+        return v != null && v.pitched() ? Pitches.name(v.base() + key.note()) : Integer.toString(key.note());
     }
-
-    /** Picks a free note block in reach for each needed note; false (and the song is dropped) when there are too few. */
-    private boolean assign(MinecraftClient client) {
-        var needed = new LinkedHashSet<String>();
-        for (var n : notes) needed.add(key(n));
-        var free = new ArrayList<BlockPos>();
-        int r = (int) Math.ceil(Act.reach());
-        for (var pos : BlockPos.iterateOutwards(client.player.getBlockPos(), r, r, r)) {
-            var s = client.world.getBlockState(pos);
-            if (s.getBlock() instanceof NoteBlock && client.world.getBlockState(pos.up()).isAir() && Act.inReach(Vec3d.ofCenter(pos)))
-                free.add(pos.toImmutable());
-        }
-        for (String k : needed) {
-            String inst = k.substring(0, k.indexOf(':'));
-            var match = free.stream().filter(p -> inst.isEmpty()
-                    || client.world.getBlockState(p).get(NoteBlock.INSTRUMENT).asString().equals(inst)).findFirst();
-            if (match.isEmpty()) { Act.tell("mc.ui.notebot_blocks", needed.size(), free.size()); notes.clear(); assigned.clear(); return false; }
-            assigned.put(k, match.get());
-            free.remove(match.get());
-        }
-        return true;
-    }
-
-    public void onDisable() { notes.clear(); reset(); }
 }

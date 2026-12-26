@@ -205,6 +205,15 @@ public final class Movement {
          * off with the gamerule disableElytraMovementCheck). Off uses the speeds as set. Never applies on an integrated server.
          */
         private final Setting<Boolean> serverLimit = bool("server_limit", true);
+        /** 2.1: a double tap of jump while gliding folds the elytra (fold()); the window is the most time between the taps. */
+        private final Setting<Boolean> foldTap = bool("double_jump_fold", true);
+        private final Setting<Integer> foldWindow = millis("double_jump_ms", 300, 100, 1000);
+        /** Ticks fold() keeps trying to end the server's glide after a double tap; 0 when no fold is pending. */
+        private static final int FOLD_TICKS = 20;
+        private int folding;
+        /** Jump key state of the last tick and System.nanoTime of the last tap that counted, 0 when none waits for a second. */
+        private boolean jumpWas;
+        private long tapNanos;
         /** Id Safety knows the hover's fall guard by. */
         private static final String HOLD = "elytra_cruise_hover";
         private boolean warnedWear, gliding;
@@ -220,7 +229,7 @@ public final class Movement {
          */
         private boolean glideFree;
         public String id() { return "elytra_cruise"; }
-        public List<Setting<?>> settings() { return List.of(speed, climb, durability, hover, hoverSpeed, serverLimit); }
+        public List<Setting<?>> settings() { return List.of(speed, climb, durability, hover, hoverSpeed, serverLimit, foldTap, foldWindow); }
         /**
          * A hover session outlives repeated server corrections (Safety.tripped): stopping it would drop the player out of the
          * air, so it holds still instead (steer() is false while Safety holds) and goes on with the re-deploys and guards.
@@ -236,6 +245,8 @@ public final class Movement {
             var client = MinecraftClient.getInstance();
             var player = client.player;
             if (player == null) return;
+            watchTaps(client, player);
+            if (folding > 0 && fold(player)) return;
             if (session == null && hover.get() && player.isFallFlying() && !player.getAbilities().flying && !worn(player)) startSession(player);
             if (session != null) { tickSession(player); return; }
             if (!player.isFallFlying() || player.getAbilities().flying) {
@@ -261,6 +272,51 @@ public final class Movement {
             if (steer) v = limited(v, true);
             if (Safety.flare(player, v)) v = new Vec3d(v.x, Safety.LIFT, v.z);
             if (steer || !v.equals(player.getVelocity())) player.setVelocity(v);
+        }
+
+        /**
+         * Counts jump taps while the elytra is out (a glide, or a hover session, which in singleplayer holds the player
+         * without one). Both taps of a double tap must come while it is out, so the jump and the mid-air tap that
+         * deploy the elytra never fold it. Real time (System.nanoTime), not Util time, which Client timer speeds up.
+         */
+        private void watchTaps(MinecraftClient client, ClientPlayerEntity player) {
+            boolean jump = client.options.jumpKey.isPressed();
+            boolean pressed = jump && !jumpWas;
+            jumpWas = jump;
+            if (!foldTap.get() || !pressed || client.currentScreen != null) return;
+            if (!player.isFallFlying() && session == null) { tapNanos = 0; return; }
+            long now = System.nanoTime();
+            if (tapNanos != 0 && now - tapNanos <= foldWindow.get() * 1_000_000L) {
+                tapNanos = 0;
+                folding = FOLD_TICKS;
+            } else tapNanos = now;
+        }
+
+        /**
+         * One tick of folding the elytra after a double tap; true while the server's glide still runs (the cruise then
+         * leaves the velocity to vanilla). Vanilla has no packet that ends a glide, so it is ended the way the crash guard
+         * ends one: a landing report the packet bound proves harmless (Safety.endGlide); while the server's fall count is
+         * unknown or high, the player first rises for one tick so the server clears it (settleCount, applied here because
+         * nothing else steers now). A hover session ends first, so it does not deploy again; ended in the air, the way
+         * down is protected until landing (endSession, and act() for a glide that ends in the air).
+         * Risk: when three lifts cannot clear the count (a ceiling), no report is sent and the fold gives up after
+         * FOLD_TICKS; the player keeps gliding.
+         */
+        private boolean fold(ClientPlayerEntity player) {
+            folding--;
+            if (session != null) endSession(player, "folded by a double jump");
+            if (!player.isFallFlying() || player.getAbilities().flying) { folding = 0; return false; }
+            if (folding == 0) LOG.info("Elytra Cruise fold gave up: the server's fall count stayed unknown or high");
+            gliding = true;
+            Glide.track(player);
+            Safety.guardCrash(player);
+            Safety.endGlide(player);
+            if (Safety.takeLift()) {
+                var v = player.getVelocity();
+                player.setVelocity(v.x, Math.max(v.y, Safety.LIFT), v.z);
+            }
+            Control.release(id());
+            return true;
         }
 
         /** Starts the session of a player that glides with the hover on; the estimate of the server's glide goes on through ticks without one. */

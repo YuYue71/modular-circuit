@@ -11,6 +11,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
+import java.util.HashSet;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 import tw.yuyue.modularcircuit.analysis.Blast;
@@ -41,6 +42,9 @@ final class Painter implements AutoCloseable {
     private FrameStyle style;
     /** Spatial seed for the rainbow color of the shape being drawn. */
     private double phase;
+    /** Box edges this pass drew, snapped (Edge): an edge two touching boxes share is drawn once, not twice side by side. */
+    private record Edge(long a, long b, int rgb, int kind) {}
+    private final HashSet<Edge> drawnEdges = new HashSet<>();
 
     Painter(WorldRenderContext context, boolean xray, int opacity, int background) {
         camera = context.camera();
@@ -140,6 +144,12 @@ final class Painter implements AutoCloseable {
         return style;
     }
 
+    /** Width factor of the drawing layer: 1 is the default, from its Line width and the unified scale. */
+    private double widthFactor() {
+        var st = style();
+        return (st == null ? OverlayStyle.width(100) : st.widthNow()) / 100.0;
+    }
+
     private FrameStyle.Frame frame() {
         var st = style();
         return st == null ? FrameStyle.Frame.FULL : st.frame();
@@ -168,10 +178,18 @@ final class Painter implements AutoCloseable {
     }
 
     // Build a camera-facing strip in camera-relative coordinates, in the same batch as boxes.
-    void line(Vec3d from,Vec3d to,int rgb) { line(from,to,rgb,1); }
+    void line(Vec3d from,Vec3d to,int rgb) { line(from,to,rgb,1,false); }
 
-    /** Width is a multiple of the default screen-constant strip. */
-    void line(Vec3d from,Vec3d to,int rgb,double width) {
+    void line(Vec3d from,Vec3d to,int rgb,double width) { line(from,to,rgb,width,false); }
+
+    /**
+     * Width is a multiple of the default screen-constant strip, times the layer's line width (widthFactor). Capped
+     * lines (box edges) reach half their width past both ends, so the edges of a corner join without a notch; open
+     * lines such as tracers and path segments end flat. A glowing line gets a halo that fades out to nothing, so
+     * where halos overlap (corners, crossings) there is no hard edge.
+     */
+    void line(Vec3d from,Vec3d to,int rgb,double width,boolean capped) {
+        width*=widthFactor();
         var a=from.subtract(camera.getPos());
         var b=to.subtract(camera.getPos());
         var normal=a.crossProduct(b);
@@ -181,21 +199,82 @@ final class Painter implements AutoCloseable {
         int tint=color(rgb);
         var st=style();
         if (st!=null && st.glows()) {
-            // Soft halo first: two wider strips that fade out, then a brightened core on top.
-            strip(a,b,unit,width*5,faded(tint,.14));
-            strip(a,b,unit,width*2.6,faded(tint,.32));
+            // Soft halo first, then a brightened core on top.
+            halo(a,b,unit,width*4.5,faded(tint,.42),capped);
             tint=(tint&0xff000000)|FrameStyle.core(tint&0xffffff);
         }
-        strip(a,b,unit,width,tint);
+        strip(a,b,unit,width,tint,capped);
     }
 
-    private void strip(Vec3d a,Vec3d b,Vec3d unit,double width,int tint) {
-        var start=unit.multiply(Math.max(.0001,a.length()*.0016*width));
-        var end=unit.multiply(Math.max(.0001,b.length()*.0016*width));
+    /** Half the strip width at p (camera-relative), in world units: about 0.0016 rad of view each side per width unit. */
+    private static double half(Vec3d p, double width) { return Math.max(.0001, p.length() * .0016 * width); }
+
+    /**
+     * How far a cap reaches along the line at p so that on screen it is half the strip width: more for a line seen
+     * at a slant, at most twice that for one pointing nearly at the eye.
+     */
+    private static double cap(Vec3d p, Vec3d along, double width) {
+        double len = p.length();
+        double sin = len < 1e-9 ? 1 : along.crossProduct(p.multiply(1 / len)).length();
+        return half(p, width) / Math.max(.5, sin);
+    }
+
+    private void strip(Vec3d a,Vec3d b,Vec3d unit,double width,int tint,boolean capped) {
+        if (capped) {
+            var d = b.subtract(a);
+            double len = d.length();
+            if (len > 1e-9) {
+                var along = d.multiply(1 / len);
+                // The new ends stay on the same line, so the strip keeps its plane and normal.
+                a = a.subtract(along.multiply(cap(a, along, width)));
+                b = b.add(along.multiply(cap(b, along, width)));
+            }
+        }
+        var start=unit.multiply(half(a,width));
+        var end=unit.multiply(half(b,width));
         vertex(a.add(start),tint);
         vertex(b.add(end),tint);
         vertex(b.subtract(end),tint);
         vertex(a.subtract(start),tint);
+    }
+
+    /**
+     * A halo: full tint along the line, fading to transparent at its sides and, when capped, past its ends. Quads keep
+     * strip()'s vertex order (+side from a to b, then back on the -side) so they face the same way.
+     */
+    private void halo(Vec3d a, Vec3d b, Vec3d unit, double width, int tint, boolean capped) {
+        int clear = tint & 0xffffff;
+        Vec3d sa = unit.multiply(half(a, width)), sb = unit.multiply(half(b, width));
+        vertex(a.add(sa), clear); vertex(b.add(sb), clear); vertex(b, tint); vertex(a, tint);
+        vertex(a, tint); vertex(b, tint); vertex(b.subtract(sb), clear); vertex(a.subtract(sa), clear);
+        if (!capped) return;
+        var d = b.subtract(a);
+        double len = d.length();
+        if (len < 1e-9) return;
+        var along = d.multiply(1 / len);
+        Vec3d ea = along.multiply(-cap(a, along, width)), eb = along.multiply(cap(b, along, width));
+        vertex(b.add(sb), clear); vertex(b.add(sb).add(eb), clear); vertex(b.add(eb), clear); vertex(b, tint);
+        vertex(b, tint); vertex(b.add(eb), clear); vertex(b.subtract(sb).add(eb), clear); vertex(b.subtract(sb), clear);
+        vertex(a.add(sa).add(ea), clear); vertex(a.add(sa), clear); vertex(a, tint); vertex(a.add(ea), clear);
+        vertex(a.add(ea), clear); vertex(a, tint); vertex(a.subtract(sa), clear); vertex(a.subtract(sa).add(ea), clear);
+    }
+
+    /**
+     * Width of a strip that matches a 1 px GL line: the default strip is about 2.8 px wide at 1080p and 70 degrees
+     * of field of view (2 x 0.0016 rad), so a third of it. Wider hairlines and inset marks become strips of this times
+     * the width factor, because Minecraft's core profile GL context draws no line wider than 1 px.
+     */
+    private static final double HAIR = 1 / 2.8;
+
+    /**
+     * A hairline-like strip from a to b (camera-relative) for width factor k; nothing when the two are in line with the
+     * eye. Capped for the edges of a frame, so its corners join.
+     */
+    private void thin(Vec3d a, Vec3d b, int argb, double k, boolean capped) {
+        var normal = a.crossProduct(b);
+        if (normal.lengthSquared() < 1e-16) return;
+        beginShapes();
+        strip(a, b, normal.normalize(), k * HAIR, argb, capped);
     }
 
     private static int faded(int argb,double k) {
@@ -235,16 +314,28 @@ final class Painter implements AutoCloseable {
     }
 
     private void edge(Vec3d a,Vec3d d,int rgb,int kind) {
+        // edges() starts every edge at its lower end, so the edge two touching boxes share has the same a and d.
+        if (!drawnEdges.add(new Edge(snap(a), snap(a.add(d)), rgb, kind))) return;
         double length=d.length();
-        if (kind==0 || length<1e-6) { line(a,a.add(d),rgb); return; }
+        if (kind==0 || length<1e-6) { line(a,a.add(d),rgb,1,true); return; }
         if (kind==1) {
             int n=Math.max(2,(int)Math.round(length/.25));
             for (int i=0;i<n;i++) line(a.add(d.multiply(i/(double)n)),a.add(d.multiply((i+.55)/n)),rgb,1.3);
             return;
         }
         double piece=Math.min(.3,length*.28)/length;
-        line(a,a.add(d.multiply(piece)),rgb,1.6);
-        line(a.add(d.multiply(1-piece)),a.add(d),rgb,1.6);
+        line(a,a.add(d.multiply(piece)),rgb,1.6,true);
+        line(a.add(d.multiply(1-piece)),a.add(d),rgb,1.6,true);
+    }
+
+    /**
+     * A point packed to 1/64 block per axis (21 bits each, about 16000 blocks around the origin before wrapping):
+     * boxes grown or shrunk by less than 1/128 snap to the same edge. Risk: a wrap only merges two edges that are
+     * also 1/64 block apart modulo that span, and then just one of them is skipped for this frame.
+     */
+    private static long snap(Vec3d p) {
+        long x = Math.round(p.x * 64) & 0x1FFFFF, y = Math.round(p.y * 64) & 0x1FFFFF, z = Math.round(p.z * 64) & 0x1FFFFF;
+        return x << 42 | y << 21 | z;
     }
 
     /** Translucent faces at a third of the frame alpha. */
@@ -271,21 +362,26 @@ final class Painter implements AutoCloseable {
             var m = new Matrix4f(view).translate((float) center.x, (float) center.y, (float) center.z);
             plane(m, side, axis == Direction.Axis.X ? x : axis == Direction.Axis.Y ? y : z);
             float bw = axis == Direction.Axis.X ? z : x, bh = axis == Direction.Axis.Y ? z : y;
-            if (glowing()) glowBorder(new Matrix4f(m), bw, bh, .015f, rgb);
+            // The frame follows the line width, up to half the face so the four sides never overlap.
+            float t = (float) Math.min(.015 * widthFactor(), Math.min(bw, bh) / 2);
+            if (glowing()) glowBorder(new Matrix4f(m), bw, bh, t, rgb);
             boost = glowing();
-            border(m, bw, bh, .015f, rgb);
+            border(m, bw, bh, t, rgb);
             boost = false;
         }
     }
 
-    /** Two wider faint borders under a quad frame, the halo of the glow. */
+    /**
+     * Two wider faint borders under a quad frame, the halo of the glow. They grow inward only: a halo reaching past the
+     * face would stick out of the box and cross the halo of the next face at every edge.
+     */
     private void glowBorder(Matrix4f m, float w, float h, float thickness, int rgb) {
         int tint = color(rgb);
-        for (float[] layer : new float[][]{{thickness * 5, .14f}, {thickness * 2.6f, .32f}}) {
-            float grow = (layer[0] - thickness) / 2;
+        // At the default thickness these are 5 and 2.6 times it; a wide frame keeps the halo's extra width bounded.
+        for (float[] layer : new float[][]{{thickness + Math.min(4 * thickness, .1f), .14f}, {thickness + Math.min(1.6f * thickness, .05f), .32f}}) {
             var copy = new Matrix4f(m);
             int argb = faded(tint, layer[1]);
-            float ww = w + grow, hh = h + grow, t = layer[0];
+            float ww = w, hh = h, t = Math.min(layer[0], Math.min(w, h));
             for (int i = 0; i < 4; i++) {
                 coloredQuad(copy, -ww, hh, -ww, hh - t, ww - t, hh - t, ww - t, hh, argb);
                 copy.rotateZ(HALF_PI);
@@ -312,10 +408,12 @@ final class Painter implements AutoCloseable {
         }
         if (frame() != FrameStyle.Frame.FULL) { outline(new Box(pos).expand(.003), rgb); return; }
         phase = pos.getX() + pos.getY() + pos.getZ();
-        if (glowing()) for (Direction side : SIDES) glowBorder(plane(pos, side, .503f), .503f, .503f, .025f, rgb);
+        // The frame follows the line width (25% to 1600% of 0.025), at most a fifth of the face.
+        float t = (float) Math.min(.025 * widthFactor(), .2);
+        if (glowing()) for (Direction side : SIDES) glowBorder(plane(pos, side, .503f), .503f, .503f, t, rgb);
         boost = glowing();
         for (Direction side : SIDES) {
-            border(plane(pos, side, .503f), .503f, .503f, .025f, rgb);
+            border(plane(pos, side, .503f), .503f, .503f, t, rgb);
         }
         boost = false;
     }
@@ -372,7 +470,8 @@ final class Painter implements AutoCloseable {
     }
 
     /**
-     * A true 1 px aliased line (GL_LINES, no camera-facing strip, no halo), for dense thin guides.
+     * A true 1 px aliased line (GL_LINES, no camera-facing strip, no halo), for dense thin guides; with a line width
+     * other than 100% a strip of that many pixels instead (thin).
      * far runs from 0 (full color, opaque) to 1 (the lightest: pale and mostly transparent), so a caller can
      * encode distance. Depth test and opacity follow the overlay like every other shape.
      */
@@ -385,6 +484,8 @@ final class Painter implements AutoCloseable {
         int a = (int) ((tint >>> 24) * (1 - .7 * t));
         int r = lighten(tint >> 16 & 255, t), g = lighten(tint >> 8 & 255, t), b = lighten(tint & 255, t);
         int argb = a << 24 | r << 16 | g << 8 | b;
+        double k = widthFactor();
+        if (k != 1) { thin(from.subtract(eye), to.subtract(eye), argb, k, false); return; }
         beginLines();
         LINES.vertex(view, (float) (from.x - eye.x), (float) (from.y - eye.y), (float) (from.z - eye.z)).color(argb).next();
         LINES.vertex(view, (float) (to.x - eye.x), (float) (to.y - eye.y), (float) (to.z - eye.z)).color(argb).next();
@@ -401,9 +502,17 @@ final class Painter implements AutoCloseable {
     void insetMarks(long[] keys, int count, int rgb) {
         var eye = camera.getPos();
         int edge = dimmed(alpha) << 24 | (rgb & 0xffffff);
+        double w = widthFactor();
         for (int n = 0; n < count; n++) {
             long k = keys[n];
             double[] b = InsetBox.bounds(Blast.x(k), Blast.y(k), Blast.z(k), InsetBox.INSET);
+            if (w != 1) {
+                for (int[] e : InsetBox.EDGES) {
+                    double[] from = InsetBox.corner(b, e[0]), to = InsetBox.corner(b, e[1]);
+                    thin(new Vec3d(from[0] - eye.x, from[1] - eye.y, from[2] - eye.z), new Vec3d(to[0] - eye.x, to[1] - eye.y, to[2] - eye.z), edge, w, true);
+                }
+                continue;
+            }
             beginLines();
             for (int[] e : InsetBox.EDGES) {
                 double[] from = InsetBox.corner(b, e[0]), to = InsetBox.corner(b, e[1]);

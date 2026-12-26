@@ -51,7 +51,9 @@ public final class Mining {
     static InstaMine insta;
     static VeinMiner vein;
     static SpeedMine speed;
-    /** Block that Vein Miner or Regrow Mine (holder, its feature id) breaks right now; only this break outlives attack being up. */
+    /** The note block stage (Notebot), whose cleanup breaks its own blocks through mineStep. */
+    static NoteStage stage;
+    /** Block that automation (holder, its feature id) breaks right now; only this break outlives attack being up. */
     private static BlockPos held;
     private static String holder = "";
     private static Direction heldFace = Direction.UP;
@@ -155,7 +157,7 @@ public final class Mining {
         if (automating() && breakingHeld(client)) client.interactionManager.cancelBlockBreaking();
     }
 
-    // ---- shared automation (Vein Miner, Regrow Mine) -------------------------------------------------------
+    // ---- shared automation (Vein Miner, Regrow Mine, the note block stage cleanup) ------------------------
 
     /** Whether the interaction manager is breaking exactly the block automation holds. */
     private static boolean breakingHeld(MinecraftClient client) {
@@ -164,8 +166,14 @@ public final class Mining {
                 && im.isBreakingBlock() && held.equals(((InteractionAccessor) im).modularCircuit$breakingPos());
     }
 
-    /** Vein Miner or Regrow Mine still has work, so automation may hold a break and Speed Mine keeps tool and Haste. */
-    static boolean automating() { return vein != null && vein.busy() || insta != null && insta.active(); }
+    /**
+     * Vein Miner, Regrow Mine or the stage cleanup still has work, so automation may hold a break and Speed Mine keeps
+     * tool and Haste. Risk: an automated caller of mineStep missing here loses every survival break, because vanilla
+     * aborts it on the next tick while attack is up (an instant creative break still works).
+     */
+    static boolean automating() {
+        return vein != null && vein.busy() || insta != null && insta.active() || stage != null && stage.cleaning();
+    }
 
     /** Automation waits while the player attacks (vanilla mines the crosshair block itself) or uses an item. */
     static boolean manual(MinecraftClient client) {

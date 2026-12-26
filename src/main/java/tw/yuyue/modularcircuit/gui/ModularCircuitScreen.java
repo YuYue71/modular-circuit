@@ -278,7 +278,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         out.add(new TextLine(desc(f), Theme.FAINT, inner, true));
         out.add(new KeyModeLine(f, inner));
         if (f instanceof SettingsScreenProvider custom)
-            out.add(new ActionLine(t("custom_settings"), t("open"), () -> client.setScreen(custom.settingsScreen(this)), inner));
+            out.add(new ActionLine(custom.settingsScreenLabel() != null ? custom.settingsScreenLabel() : t("custom_settings"), t("open"),
+                    () -> client.setScreen(custom.settingsScreen(this)), inner));
         settingLines(out, f, inner, narrow);
         if (f instanceof VisualDisplay display) layoutLines(out, display, inner, narrow);
         for (Feature c : children(f)) {

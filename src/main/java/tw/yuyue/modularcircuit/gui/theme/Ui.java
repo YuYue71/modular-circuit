@@ -209,6 +209,13 @@ public final class Ui {
             widget.setDrawsBackground(false);
             widget.setX(x + 4);
             widget.setY(y + (h - 8) / 2);
+            // A widget made narrower than its row (the settings make them 20 px wide) has its view scrolled to the
+            // end by setText: "tour.txt" showed as "xt". Vanilla moves the view only with the cursor, so a resized
+            // field nobody is typing in shows its text from the start again.
+            if (widget.getWidth() != w - 8 && !widget.isFocused()) {
+                widget.setWidth(w - 8);
+                widget.setCursorToStart(false);
+            }
             widget.setWidth(w - 8);
             widget.setHeight(h - (h - 8) / 2);
             widget.render(ctx, mx, my, delta);

@@ -21,6 +21,8 @@ public final class FrameStyle {
     final String layer;
     final Setting<String> frame, mode, color;
     final Setting<Boolean> glow;
+    /** 2.1: line width in percent of the default (Painter); the unified scale multiplies it (OverlayStyle.width). */
+    final Setting<Integer> width;
     volatile long drawn;
     volatile int lastRgb = 0xFFFFFF;
 
@@ -30,6 +32,7 @@ public final class FrameStyle {
         mode = choice("color_mode", layer.equals("mining_trace") ? "rainbow" : "original", "original", "custom", "rainbow");
         glow = bool("glow", switch (layer) { case "light_overlay", "fluid_view", "mining_trace" -> true; default -> false; });
         color = Setting.color("frame_color", PALETTE[Math.floorMod(layer.hashCode(), PALETTE.length)]);
+        width = integer("line_width", 100, 25, 800);
         BY_LAYER.put(layer, this);
     }
 
@@ -57,7 +60,10 @@ public final class FrameStyle {
         };
     }
 
-    public List<Setting<?>> settings() { return frame == null ? List.of(mode, color, glow) : List.of(frame, mode, color, glow); }
+    public List<Setting<?>> settings() { return frame == null ? List.of(mode, color, glow, width) : List.of(frame, mode, color, glow, width); }
+
+    /** Line width in percent after the unified appearance scale. */
+    int widthNow() { return OverlayStyle.width(width.get()); }
 
     boolean glows() { var g = OverlayStyle.glow(); return g != null ? g : glow.get(); }
     /** Color mode after the unified appearance override. */

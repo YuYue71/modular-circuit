@@ -19,10 +19,12 @@ public final class OverlayStyle implements ToggleFeature {
     private final Setting<String> mode = choice("color_mode", "follow", "follow", "original", "custom", "rainbow");
     private final Setting<String> color = Setting.color("frame_color", "#E2C28A");
     private final Setting<String> glow = choice("glow", "follow", "follow", "on", "off");
+    /** 2.1: multiplies every feature's own line width. */
+    private final Setting<Integer> width = integer("line_width_scale", 100, 25, 800);
 
     public String id() { return "overlay_style"; }
     public String category() { return "visual"; }
-    public List<Setting<?>> settings() { return List.of(opacity, background, xray, frame, mode, color, glow); }
+    public List<Setting<?>> settings() { return List.of(opacity, background, xray, frame, mode, color, glow, width); }
     public void onEnable() { active = this; }
     public void onDisable() { if (active == this) active = null; }
 
@@ -49,6 +51,11 @@ public final class OverlayStyle implements ToggleFeature {
         return s == null || s.mode.get().equals("follow") ? null : s.mode.get();
     }
     static String color() { var s = active; return s == null ? null : s.color.get(); }
+    /** Line width in percent: the feature's own (100 for drawings without a style) times the scale, kept within 25-1600. */
+    static int width(int own) {
+        var s = active;
+        return s == null ? own : Math.max(25, Math.min(1600, own * s.width.get() / 100));
+    }
     static Boolean glow() {
         var s = active;
         return s == null || s.glow.get().equals("follow") ? null : s.glow.get().equals("on");

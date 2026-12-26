@@ -18,6 +18,9 @@ import net.minecraft.entity.vehicle.TntMinecartEntity;
 import net.minecraft.item.*;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.Arm;
+import net.minecraft.util.Hand;
 import net.minecraft.util.hit.*;
 import net.minecraft.util.math.*;
 import net.minecraft.world.RaycastContext;
@@ -78,6 +81,21 @@ public final class Predictions {
         }
         record ClientPlayerLike(boolean using, int useTime) {}
 
+        /**
+         * Roughly where the held item shows in first person: half a block ahead of the camera, 0.3 to the side of
+         * the hand that holds it and 0.22 down. Boundary: an estimate for drawing only; the item itself is drawn with
+         * the hand's own projection, so it cannot be matched exactly.
+         */
+        private static Vec3d hand(Vec3d camera, PlayerEntity player, Hand hand, float pitch, float yaw) {
+            Vec3d forward = Vec3d.fromPolar(pitch, yaw);
+            double r = Math.toRadians(yaw);
+            Vec3d right = new Vec3d(-Math.cos(r), 0, -Math.sin(r));
+            Vec3d up = right.crossProduct(forward);
+            Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+            double side = arm == Arm.RIGHT ? .3 : -.3;
+            return camera.add(forward.multiply(.5)).add(right.multiply(side)).add(up.multiply(-.22));
+        }
+
         void draw(WorldRenderContext ctx, Painter p) {
             var client = MinecraftClient.getInstance();
             var player = client.player;
@@ -91,11 +109,13 @@ public final class Predictions {
             var stack = player.getMainHandStack();
             var state = new ClientPlayerLike(player.isUsingItem(), player.getItemUseTime());
             var kind = kind(stack, state);
-            if (kind == null) { stack = player.getOffHandStack(); kind = kind(stack, state); }
+            Hand hand = Hand.MAIN_HAND;
+            if (kind == null) { stack = player.getOffHandStack(); kind = kind(stack, state); hand = Hand.OFF_HAND; }
             if (kind == null) return;
             float delta = ctx.tickDelta();
             double yaw = MathHelper.lerp(delta, player.prevYaw, player.getYaw());
-            double pitch = MathHelper.lerp(delta, player.prevPitch, player.getPitch()) + kind.pitchOffset();
+            double view = MathHelper.lerp(delta, player.prevPitch, player.getPitch());
+            double pitch = view + kind.pitchOffset();
             var eye = player.getLerpedPos(delta).add(0, player.getStandingEyeHeight() - .1, 0);
             double[] v = Ballistics.launch(yaw, pitch, kind.speed());
             var pv = player.getVelocity();
@@ -115,9 +135,12 @@ public final class Predictions {
                     return !world.getFluidState(BlockPos.ofFloored(x, y, z)).isEmpty();
                 }
             }, steps.get());
+            // First person: the line starts at the held item and eases into the path (LeadLine); the hit marker stays exact.
+            Vec3d lead = null;
+            if (client.options.getPerspective().isFirstPerson() && client.getCameraEntity() == player)
+                lead = hand(ctx.camera().getPos(), player, hand, (float) view, (float) yaw).subtract(eye);
             Vec3d prev = null;
-            for (double[] q : path.points()) {
-                var point = new Vec3d(q[0], q[1], q[2]);
+            for (var point : LeadLine.drawn(path.points(), lead)) {
                 if (prev != null) p.line(prev, point, 0xFFD24D);
                 prev = point;
             }

@@ -58,7 +58,14 @@ public final class Routine {
         r.register(new Portals());
         r.register(new AntiAfk());
         r.register(new PotionSaver());
-        r.register(new Notebot());
+        var notebot = new Notebot();
+        notebot.registrar = r;
+        r.register(notebot);
+        r.register(notebot.keyboard);
+        r.register(notebot.stage);
+        r.register(notebot.stage.build);
+        r.register(notebot.stage.here);
+        r.register(notebot.stage.clear);
     }
 
     // ---- hooks --------------------------------------------------------------------------------------------
