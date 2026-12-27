@@ -348,7 +348,7 @@ final class NoteKeyboardScreen extends Screen implements Themed {
         Theme.text(ctx, Theme.fit(Text.translatable("mc.ui.note_keyboard.hint." + key).getString(), pw - 24), px + 12, ky + WHITE_H + 17, Theme.FAINT);
     }
 
-    /** The instrument row: chosen ones carry the accent; split marks the low and high one; layered shows the focus. */
+    /** The instrument row: chosen ones are lighter; split marks the low and high one; layered shows the focus. */
     private void chips(DrawContext ctx, int mx, int my) {
         if (voices.isEmpty()) return;
         int[] xs = chipXs();
@@ -362,12 +362,13 @@ final class NoteKeyboardScreen extends Screen implements Themed {
                 case SPLIT -> v == low || v == high;
             };
             boolean hover = mx >= x && mx < x + w && my >= chipY && my < chipY + CHIP_H;
-            Theme.round(ctx, x, chipY, w, CHIP_H, on ? Theme.alpha(Theme.ACCENT, 0x40) : hover ? Theme.HOVER : Theme.alpha(Theme.RAISED, 0xC0));
-            if (mode == KeyLayout.Mode.LAYER && i == focus) Theme.outline(ctx, x, chipY, w, CHIP_H, Theme.ACCENT);
+            // Chosen instruments: a chip tinted with the mark colour and white text; the lit keys keep the yellow highlight.
+            Theme.box(ctx, x, chipY, w, CHIP_H, on ? Theme.alpha(Theme.markAt(x, chipY), 0x30) : hover ? Theme.HOVER : Theme.alpha(Theme.RAISED, 0xC0));
+            if (mode == KeyLayout.Mode.LAYER && i == focus) Theme.frame(ctx, x, chipY, w, CHIP_H, Theme.MARK);
             String name = Tuner.voiceName(v).getString();
             // Split: which side each chosen instrument plays, as an arrow before its name.
             if (mode == KeyLayout.Mode.SPLIT && on) name = (v == low && v == high ? "\u2195" : v == low ? "\u2193" : "\u2191") + name;
-            Theme.text(ctx, Theme.fit(name, w - 6), x + 5, chipY + 2, on ? Theme.ACCENT : Theme.MUTED);
+            Theme.text(ctx, Theme.fit(name, w - 6), x + 5, chipY + 2, on ? Theme.TEXT : Theme.MUTED);
         }
     }
 
@@ -386,12 +387,14 @@ final class NoteKeyboardScreen extends Screen implements Themed {
         if (hover == n && !lit) fill = black ? 0xFF353A48 : (has ? 0xFFF0F2F6 : 0xFF6A707C);
         ctx.fill(x, ky, x + w, ky + h, fill);
         Theme.outline(ctx, x, ky, w, h, Theme.BORDER);
-        int text = black ? (some ? Theme.TEXT : Theme.FAINT) : (some ? 0xFF17212B : 0xFF2A2E38);
-        Theme.centered(ctx, KEY_LABELS[n], x + w / 2, ky + h - 11, text);
+        // A lit key is yellow whatever its colour, so its label turns dark like a white key's.
+        int text = lit ? Theme.ON_LIGHT : black ? (some ? Theme.TEXT : Theme.FAINT) : (some ? 0xFF17212B : 0xFF2A2E38);
+        // Dark labels on light keys go without the shadow, which would only smear them.
+        Theme.centered(ctx, KEY_LABELS[n], x + w / 2, ky + h - 11, text, black && !lit);
         if (!black && !vs.isEmpty()) {
             var v = vs.get(0);
             String name = v.pitched() ? Pitches.name(v.base() + n) : Integer.toString(n);
-            Theme.centered(ctx, name, x + w / 2, ky + h - 22, some ? 0xFF4A505E : 0xFF3A3E48);
+            Theme.centered(ctx, name, x + w / 2, ky + h - 22, some ? 0xFF4A505E : 0xFF3A3E48, false);
         }
     }
 }

@@ -1,7 +1,7 @@
 package tw.yuyue.modularcircuit.gui;
 
 import fi.dy.masa.malilib.hotkeys.KeybindMulti;
-import java.math.BigDecimal;
+import static tw.yuyue.modularcircuit.gui.SettingRows.*;
 import java.util.*;
 import java.util.function.*;
 import java.util.stream.Collectors;
@@ -18,7 +18,6 @@ import tw.yuyue.modularcircuit.gui.theme.*;
 import tw.yuyue.modularcircuit.gui.theme.Theme.Icon;
 import tw.yuyue.modularcircuit.gui.theme.Ui.*;
 import tw.yuyue.modularcircuit.visual.VisualDisplay;
-import tw.yuyue.modularcircuit.visual.Visuals;
 
 /**
  * Main settings screen. One compact glass panel: a header (title, search, reset page, master switch), a row of
@@ -29,9 +28,10 @@ import tw.yuyue.modularcircuit.visual.Visuals;
  * The visible content is a list of Lines rebuilt only on structural changes (tab, search, expansion).
  * Values are read live from the features, so toggling or editing never rebuilds. Text fields persist
  * between rebuild triggers that do not touch their line.
- * Depends on: FeatureManager (all state), Catalog (placement), theme.Ui widgets.
+ * Depends on: FeatureManager (all state), Catalog (placement), SettingRows and theme.Ui widgets.
  * Called by: ModularCircuit (menu key and command) and tool screens returning here.
  * Verify20 reads openPage, OPEN, target, barX, vy, vh and maxScroll by reflection: keep those names.
+ * 2.2: feature rows carry a pin for the quick panel (ClickGuiPanel); reveal() opens the screen on one feature.
  */
 public final class ModularCircuitScreen extends Screen implements Themed {
     // ---- state kept across openings in one session --------------------------------------------------------
@@ -39,7 +39,20 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     private static final Set<String> OPEN = new HashSet<>();
     private static final Map<String, Double> SCROLL = new HashMap<>();
 
-    private static final int ROW = 16, PAD = 6;
+    private static final int PAD = 6;
+    private SettingRows settingRows;
+    private String revealId;
+
+    /** Open Details over the game. Resolve the pin only after init has indexed the current registry. */
+    static Screen reveal(FeatureManager manager, Feature f) {
+        var screen = new ModularCircuitScreen(null, manager);
+        screen.revealId = f.id();
+        return screen;
+    }
+
+    private final Map<String, List<Feature>> childrenByParent = new HashMap<>();
+    private String versionText, pausedText;
+    private int titleWidth, runWidth;
 
     private record Binding(Feature feature, Text label, Supplier<String> value, String initial, Consumer<String> write) {}
 
@@ -83,13 +96,26 @@ public final class ModularCircuitScreen extends Screen implements Themed {
 
     @Override protected void init() {
         Blur.enabled = manager.uiBlur();
+        // Feature registration is fixed for this screen. Keep values live but index the hierarchy once.
+        settingRows = new SettingRows(manager, client.world != null && client.getServer() == null);
+        versionText = version();
+        pausedText = t("paused").getString();
+        titleWidth = textRenderer.getWidth("Modular Circuit");
+        runWidth = Math.max(28, textRenderer.getWidth(t("run").getString()) + 10);
+        childrenByParent.clear();
         byId.clear();
         for (Feature f : manager.features()) byId.put(f.id(), f);
+        for (Feature child : byId.values()) {
+            if (!child.parentId().isEmpty())
+                childrenByParent.computeIfAbsent(child.parentId(), k -> new ArrayList<>()).add(child);
+        }
+        conflictCache.clear();
         bindings.clear();
         bindings.add(new Binding(null, t("menuKey"), manager::menuKey, FeatureManager.DEFAULT_MENU, manager::setMenuKey));
         bindings.add(new Binding(null, t("masterKey"), manager::masterKey, FeatureManager.DEFAULT_MASTER, manager::setMasterKey));
         for (Feature f : manager.features())
             bindings.add(new Binding(f, name(f), () -> manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
+        if (revealId != null) page = SettingRows.revealTab(revealId, byId, OPEN, page);
         if (!pages().contains(page)) page = Catalog.CATEGORIES.get(0);
 
         // A narrow centered panel reads cleaner than one stretched across a wide window.
@@ -131,6 +157,16 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
         double saved = SCROLL.getOrDefault(page, 0.0);
         rebuild();
+        // Only the first layout jumps to the pin. Resize and returning from a tool keep normal scrolling.
+        if (revealId != null) {
+            for (Line line : lines) {
+                if (line instanceof FeatureLine row && row.f.id().equals(revealId)) {
+                    saved = line.top;
+                    break;
+                }
+            }
+            revealId = null;
+        }
         scroll = target = Math.min(saved, maxScroll());
         lastFrame = Util.getMeasuringTimeNano();
     }
@@ -145,16 +181,21 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         place(new Tab(id), x, py + 26, w, 14);
     }
 
-    /** Text tab: muted label, bright with an accent underline when current. */
+    /** Text tab: muted label, bright with a light underline when current. */
     private final class Tab extends Node {
         final String id;
-        Tab(String id) { this.id = id; }
+        final String label;
+        final int labelWidth;
+        Tab(String id) {
+            this.id = id;
+            label = pageLabel(id).getString();
+            labelWidth = textRenderer.getWidth(label);
+        }
         boolean current() { return page.equals(id) && query.isBlank(); }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             boolean hover = over(mx, my), cur = current();
-            String label = pageLabel(id).getString();
-            Theme.text(ctx, label, x + (w - textRenderer.getWidth(label)) / 2, y + 3, cur ? Theme.TEXT : hover ? Theme.TEXT : Theme.MUTED);
-            if (cur) ctx.fill(x + 2, y + h - 2, x + w - 2, y + h - 1, Theme.ACCENT);
+            Theme.text(ctx, label, x + (w - labelWidth) / 2, y + 3, cur ? Theme.TEXT : hover ? Theme.TEXT : Theme.MUTED);
+            if (cur) Theme.bar(ctx, x + 2, y + h - 2, x + w - 2, y + h - 1, Theme.MARK);
         }
         @Override public boolean click(double mx, double my, int button) {
             if (button != 0 || !over(mx, my)) return false;
@@ -199,9 +240,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     }
 
     private List<Feature> children(Feature f) {
-        var out = new ArrayList<Feature>();
-        for (Feature c : byId.values()) if (f.id().equals(c.parentId())) out.add(c);
-        return out;
+        return childrenByParent.getOrDefault(f.id(), List.of());
     }
 
     private boolean matches(String text) {
@@ -239,7 +278,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             var all = new ArrayList<>(searching ? Catalog.CATEGORIES : List.of(page));
             if (searching) for (Feature f : byId.values()) if (!all.contains(categoryOf(f))) all.add(categoryOf(f));
             for (String category : all) listCategory(category, searching);
-            if (!searching && page.equals("general") || searching && matches(t("interface").getString() + " " + t("blur").getString()))
+            if (!searching && page.equals("general") || searching && matches(interfaceWords()))
                 interfaceLines();
             if (lines.isEmpty()) lines.add(new TextLine(t(searching ? "no_results" : "empty"), Theme.MUTED, 0, false));
         }
@@ -280,8 +319,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         if (f instanceof SettingsScreenProvider custom)
             out.add(new ActionLine(custom.settingsScreenLabel() != null ? custom.settingsScreenLabel() : t("custom_settings"), t("open"),
                     () -> client.setScreen(custom.settingsScreen(this)), inner));
-        settingLines(out, f, inner, narrow);
-        if (f instanceof VisualDisplay display) layoutLines(out, display, inner, narrow);
+        settingRows.append(out, f, inner, narrow ? this::matches : null, OPEN, () -> dirty = true);
         for (Feature c : children(f)) {
             if (narrow && !selfMatch(c) && !anySettingMatch(c)) continue;
             featureLines(out, c, inner);
@@ -291,37 +329,6 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         for (int i = start; i < out.size(); i++) { out.get(i).block = true; out.get(i).gap = 0; }
         out.get(out.size() - 1).gap = 4;
         if (start > 0) out.get(start - 1).gap = 0;
-    }
-
-    private static final List<String> SECTION_ORDER = List.of("general", "route", "timing", "appearance", "advanced");
-
-    private void settingLines(List<Line> out, Feature f, int depth, boolean narrow) {
-        var bySection = new LinkedHashMap<String, List<Setting<?>>>();
-        for (Setting<?> s : f.settings()) {
-            if (f instanceof VisualDisplay && (s.id().startsWith("hud_") || s.id().startsWith("line_") || s.id().equals("layout"))) continue;
-            if (narrow && !settingMatch(f, s)) continue;
-            bySection.computeIfAbsent(Catalog.section(f, s), k -> new ArrayList<>()).add(s);
-        }
-        var sections = new ArrayList<>(bySection.keySet());
-        sections.sort(Comparator.comparingInt(k -> SECTION_ORDER.contains(k) ? SECTION_ORDER.indexOf(k) : 2));
-        for (String section : sections) {
-            // Basic settings show directly; every other section is folded behind one quiet line.
-            boolean collapsible = !section.equals("general");
-            String key = "s:" + f.id() + ":" + section;
-            boolean open = !collapsible || OPEN.contains(key) || narrow;
-            if (collapsible) out.add(new SectionLine(section, key, open, bySection.get(section).size(), depth));
-            if (open) for (Setting<?> s : bySection.get(section)) out.add(new SettingLine(f, s, depth));
-        }
-    }
-
-    private void layoutLines(List<Line> out, VisualDisplay display, int depth, boolean narrow) {
-        if (narrow && !matches(t("hotbar_fields").getString())) return;
-        String key = "s:" + display.id() + ":layout";
-        boolean open = OPEN.contains(key) || narrow;
-        out.add(new SectionLine("layout", key, open, display.order().size(), depth));
-        if (!open) return;
-        out.add(new ActionLine(t("layout_hint"), t("layout_reset"), () -> { display.resetLayout(); dirty = true; }, depth));
-        for (String id : display.order()) out.add(new LayoutLine(display, id, depth));
     }
 
     private void keysPage() {
@@ -340,11 +347,33 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
     }
 
-    /** Screen-wide switches that belong to no feature, listed at the end of the General tab. */
+    /**
+     * Holder that lets SettingRows show the interface settings (FeatureManager.uiSettings) under the labels
+     * mc.feature.interface.*. Never registered, so it has no row, key or pin of its own.
+     */
+    private record InterfaceLook(List<Setting<?>> settings) implements ActionFeature {
+        public String id() { return "interface"; }
+        public String category() { return "general"; }
+        public boolean listed() { return false; }
+        public void execute() {}
+    }
+
+    /** Everything the interface section answers to in a search. */
+    private String interfaceWords() {
+        var words = new StringBuilder(t("interface").getString()).append(' ').append(t("blur").getString());
+        for (Setting<?> s : manager.uiSettings()) words.append(' ').append(Text.translatable("mc.feature.interface." + s.id()).getString());
+        return words.toString();
+    }
+
+    /**
+     * Screen-wide settings that belong to no feature, listed at the end of the General tab: the frosted backdrop,
+     * then brightness, accent colour and rainbow (2.2) as ordinary setting rows.
+     */
     private void interfaceLines() {
         if (!lines.isEmpty()) lines.get(lines.size() - 1).gap += 6;
         lines.add(new HeaderLine(t("interface")));
         lines.add(new SwitchLine(t("blur"), t("blur_hint"), manager::uiBlur, () -> { manager.setUiBlur(!manager.uiBlur()); Blur.enabled = manager.uiBlur(); }));
+        settingRows.append(lines, new InterfaceLook(manager.uiSettings()), 0, null, OPEN, () -> dirty = true);
     }
 
     private double maxScroll() { return Math.max(0, contentHeight - vh); }
@@ -352,26 +381,6 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     // ======================================================================================================
     // Lines
     // ======================================================================================================
-
-    private abstract class Line {
-        int top, height = ROW, gap = 0, depth;
-        /** Part of an expanded feature block: drawn on the block background. */
-        boolean block;
-        final List<Node> nodes = new ArrayList<>();
-        /** Absolute left and width of the line, after indentation. */
-        int lx, lw;
-        /** Positions nodes for this frame. */
-        void layout(int x, int y, int w) {}
-        void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {}
-        List<Text> tip(int mx, int my) { return null; }
-        boolean click(double mx, double my, int button) { return false; }
-    }
-
-    /** Right-to-left placement helper, vertically centered in a ROW. Returns the new right edge. */
-    private static int right(Node n, int right, int y, int w, int h) {
-        n.x = right - w; n.y = y + (ROW - h) / 2; n.w = w; n.h = h;
-        return n.x - 4;
-    }
 
     private final class HeaderLine extends Line {
         final Text text;
@@ -392,14 +401,115 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
             var wrapped = textRenderer.wrapLines(text, Math.max(60, w - 12));
-            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 6, y + 3 + i * 10, color, false);
+            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 6, y + 3 + i * 10, color, true);
+        }
+    }
+
+    /**
+     * Pins a feature to one of the quick panels (2.2 ClickGUI) through the pin menu. Drawn in the mark colour while
+     * pinned and faintly while its row is hovered, so unpinned rows stay quiet. Hold features and the panel itself
+     * have none.
+     */
+    private final class Pin extends Node {
+        final FeatureLine line;
+        Pin(FeatureLine line) {
+            this.line = line;
+            tip(() -> {
+                int panel = manager.panelOf(line.f);
+                return List.of(panel < 0 ? Text.translatable("mc.gui.quick.pin")
+                        : Text.translatable("mc.gui.quick.pinned", ClickGui.panelTitle(panel)));
+            });
+        }
+        @Override public void render(DrawContext ctx, int mx, int my, float delta) {
+            boolean pinned = manager.pinned(line.f);
+            if (!pinned && !line.hovered && (pinMenu == null || pinMenu.f != line.f)) return;
+            Theme.icon(ctx, Icon.PIN, x + 1, y + 1, pinned ? Theme.markAt(x, y) : over(mx, my) ? Theme.TEXT : Theme.FAINT);
+        }
+        @Override public boolean click(double mx, double my, int button) {
+            if (button != 0 || !over(mx, my)) return false;
+            pinMenu = new PinMenu(line.f, x, y + h);
+            return true;
+        }
+    }
+
+    /** The open pin menu, or null. It takes the next click, inside (choose) or outside (close). */
+    private PinMenu pinMenu;
+
+    /**
+     * The quick panels as a small menu under a pin: each with its name and fill (a full panel cannot be chosen, the
+     * current one is checked), and Unpin when the feature is pinned. Choosing moves the feature to the end of that
+     * panel (FeatureManager.setPinned).
+     */
+    private final class PinMenu {
+        static final int ENTRY = 12, WIDTH = 150;
+        final Feature f;
+        final int ax, ay;
+        int x, y, h;
+        PinMenu(Feature f, int ax, int ay) { this.f = f; this.ax = ax; this.ay = ay; }
+
+        private int entries() { return FeatureManager.PANELS + (manager.pinned(f) ? 1 : 0); }
+
+        /** Right-aligned under the pin, flipped above it near the bottom of the screen. */
+        private void layout() {
+            h = entries() * ENTRY + 4;
+            x = Math.max(2, Math.min(ax + 11 - WIDTH, width - WIDTH - 2));
+            y = ay + h + 2 > height ? Math.max(2, ay - 13 - h) : ay + 1;
+        }
+
+        private int entryAt(double mx, double my) {
+            if (mx < x || mx >= x + WIDTH || my < y + 2 || my >= y + h - 2) return -1;
+            return (int) ((my - y - 2) / ENTRY);
+        }
+
+        /** Whether entry i can be chosen: Unpin always, a panel unless it is full and not this feature's own. */
+        private boolean enabled(int i) {
+            if (i >= FeatureManager.PANELS) return true;
+            return manager.panelOf(f) == i || manager.pinCount(i) < FeatureManager.PANEL_SIZE;
+        }
+
+        void render(DrawContext ctx, int mx, int my) {
+            layout();
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(0, 0, 300);
+            Theme.box(ctx, x, y, WIDTH, h, Theme.SURFACE);
+            Theme.frame(ctx, x, y, WIDTH, h, Theme.BORDER);
+            int current = manager.panelOf(f), hover = entryAt(mx, my);
+            for (int i = 0; i < entries(); i++) {
+                int ey = y + 2 + i * ENTRY;
+                boolean on = enabled(i);
+                if (i == hover && on) Theme.box(ctx, x + 2, ey, WIDTH - 4, ENTRY, Theme.HOVER);
+                int color = !on ? Theme.FAINT : Theme.TEXT;
+                if (i < FeatureManager.PANELS) {
+                    if (i == current) Theme.icon(ctx, Icon.CHECK, x + 4, ey + 1, Theme.markAt(x + 4, ey + 1));
+                    String count = manager.pinCount(i) + "/" + FeatureManager.PANEL_SIZE;
+                    int cw = textRenderer.getWidth(count);
+                    Theme.text(ctx, Theme.fit(ClickGui.panelTitle(i), WIDTH - 30 - cw), x + 16, ey + 2, color);
+                    Theme.text(ctx, count, x + WIDTH - 6 - cw, ey + 2, Theme.FAINT);
+                } else Theme.text(ctx, t("quick.unpin").getString(), x + 16, ey + 2, Theme.DANGER);
+            }
+            ctx.getMatrices().pop();
+        }
+
+        /** A click: inside on an available entry chooses it; anywhere, the menu closes. */
+        void click(double mx, double my, int button) {
+            int i = entryAt(mx, my);
+            if (button != 0 || i < 0 || i >= entries() || !enabled(i)) return;
+            manager.setPinned(f, i >= FeatureManager.PANELS ? -1 : i);
         }
     }
 
     private final class FeatureLine extends Line {
         final Feature f;
-        final Node main;
+        final Node main, pin;
+        final String openKey, caption;
+        private String cachedKey, shortcut, title;
+        private int cachedSpace, shortcutWidth, titlePixels;
+        /** Set by paint, read by the Pin drawn after it. */
+        boolean hovered;
+
         FeatureLine(Feature f, int depth) {
+            openKey = "f:" + f.id();
+            caption = name(f).getString();
             this.f = f; this.depth = depth;
             if (f instanceof ToggleFeature) {
                 main = new Switch(() -> manager.enabled(f), () -> manager.setEnabled(f, !manager.enabled(f)));
@@ -411,6 +521,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
                 main = null;
             }
             if (main != null) nodes.add(main);
+            pin = FeatureManager.pinnable(f) ? new Pin(this) : null;
+            if (pin != null) nodes.add(pin);
         }
         void toggle() {
             if (f instanceof SettingsScreenProvider custom && children(f).isEmpty() && f.settings().isEmpty()) {
@@ -424,30 +536,39 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         @Override void layout(int x, int y, int w) {
             if (main instanceof Switch) right(main, x + w - 4, y, 18, 10);
             else if (main != null) {
-                right(main, x + w - 4, y, Math.max(28, textRenderer.getWidth(t("run").getString()) + 10), 12);
+                right(main, x + w - 4, y, runWidth, 12);
                 main.enabled = manager.master() && (!f.requiresWorld() || client.world != null);
             }
+            if (pin != null) right(pin, main == null ? x + w - 4 : main.x - 4, y, 11, 11);
         }
-        private int edge(int x, int w) { return main == null ? x + w - 4 : main.x - 6; }
+        /** Right end of the title and shortcut text: left of the pin, else left of the control. */
+        private int edge(int x, int w) { return pin != null ? pin.x - 4 : main == null ? x + w - 4 : main.x - 6; }
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
             boolean hover = mx >= x && mx < x + w && my >= y && my < y + height;
-            boolean open = OPEN.contains("f:" + f.id());
-            if (open || hover) Theme.round(ctx, x, y, w, height, open && !hover ? Theme.alpha(Theme.RAISED, 0x70) : Theme.alpha(Theme.HOVER, 0x90));
+            hovered = hover;
+            boolean open = OPEN.contains(openKey);
+            if (open || hover) Theme.box(ctx, x, y, w, height, open && !hover ? Theme.alpha(Theme.RAISED, 0x70) : Theme.alpha(Theme.HOVER, 0x90));
             boolean on = f instanceof ToggleFeature && manager.enabled(f);
             String key = manager.key(f);
-            int limit = edge(x, w);
-            // Bound key in faint text before the control, like a menu accelerator.
-            if (!key.isBlank()) {
-                String k = Theme.fit(key.replace(",", "+"), Math.min(90, w / 4));
-                int kw = textRenderer.getWidth(k);
-                if (limit - kw - 40 > x + 8) { Theme.text(ctx, k, limit - kw, y + 4, Theme.FAINT); limit -= kw + 8; }
+            int space = edge(x, w) - x;
+            // Scrolling changes absolute positions, not available width. Rebinding may change both labels.
+            if (!key.equals(cachedKey) || space != cachedSpace) {
+                cachedKey = key;
+                cachedSpace = space;
+                shortcut = key.isBlank() ? "" : Theme.fit(key.replace(",", "+"), Math.min(90, w / 4));
+                shortcutWidth = textRenderer.getWidth(shortcut);
+                if (space - shortcutWidth <= 48) shortcut = "";
+                int limit = space - (shortcut.isEmpty() ? 0 : shortcutWidth + 8);
+                title = Theme.fit(caption, limit - 12);
+                titlePixels = textRenderer.getWidth(title);
             }
-            String title = Theme.fit(name(f).getString(), limit - (x + 6) - 6);
+            if (!shortcut.isEmpty()) Theme.text(ctx, shortcut, x + space - shortcutWidth, y + 4, Theme.FAINT);
             Theme.text(ctx, title, x + 6, y + 4, on || open || hover ? Theme.TEXT : Theme.MUTED);
-            if (modifiedDeep(f)) dot(ctx, x + 9 + textRenderer.getWidth(title), y + 7);
+            if (modifiedDeep(f)) dot(ctx, x + 9 + titlePixels, y + 7);
         }
         @Override List<Text> tip(int mx, int my) {
-            if (main != null && mx > main.x - 4) return null;
+            Node first = pin != null ? pin : main;
+            if (first != null && mx > first.x - 4) return null;
             return List.of(name(f), desc(f), t("row_hint"));
         }
         @Override boolean click(double mx, double my, int button) {
@@ -456,12 +577,21 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
     }
 
+    // All writes in this screen invalidate conflicts immediately, including right-click reset.
+    // Returning from a command editor calls init(), which also rebuilds the binding list.
+    private final Map<Binding, String> conflictCache = new IdentityHashMap<>();
+
+    private void writeBinding(Binding b, String value) {
+        b.write.accept(value);
+        conflictCache.clear();
+    }
+
     private Button keyButton(Binding b) {
         var button = new Button(() -> {
             String value = b.value.get();
             Text key = value.isBlank() ? t("unbound") : Text.literal(value.replace(",", " + "));
             return conflicts(b).isEmpty() ? key : Text.literal("! " + key.getString()).withColor(Theme.DANGER);
-        }, null, () -> { recording = b; chord.clear(); }).secondary(() -> { b.write.accept(""); dirty = true; });
+        }, null, () -> { recording = b; chord.clear(); }).secondary(() -> { writeBinding(b, ""); dirty = true; });
         button.tip(() -> {
             String used = conflicts(b);
             return used.isEmpty() ? List.of(t("key_hint")) : List.of(t("conflict", used), t("key_hint"));
@@ -470,6 +600,10 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     }
 
     private String conflicts(Binding bind) {
+        return conflictCache.computeIfAbsent(bind, this::findConflicts);
+    }
+
+    private String findConflicts(Binding bind) {
         String value = bind.value.get();
         if (value.isBlank()) return "";
         String used = bindings.stream().filter(o -> o != bind && FeatureManager.sameKeys(value, o.value.get()))
@@ -494,13 +628,10 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         return c;
     }
 
-    /** Small square marking a value changed from its default. */
-    private static void dot(DrawContext ctx, int x, int y) { ctx.fill(x, y, x + 2, y + 2, Theme.alpha(Theme.ACCENT, 0xD0)); }
-
     /** Paints the block background behind an expanded feature's lines. */
     private void blockBackground(DrawContext ctx, Line line, int y) {
         int x = cx + (line.depth - 1) * 8;
-        Theme.round(ctx, x, y, cw - 8 - (line.depth - 1) * 8, line.height + line.gap, Theme.alpha(Theme.RAISED, 0x70));
+        Theme.box(ctx, x, y, cw - 8 - (line.depth - 1) * 8, line.height + line.gap, Theme.alpha(Theme.RAISED, 0x70));
     }
 
     private final class KeyModeLine extends Line {
@@ -524,20 +655,6 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
     }
 
-    private final class ActionLine extends Line {
-        final Text label, action;
-        final Node button;
-        ActionLine(Text label, Text action, Runnable run, int depth) {
-            this.label = label; this.action = action; this.depth = depth;
-            button = new Button(action, null, run);
-            nodes.add(button);
-        }
-        @Override void layout(int x, int y, int w) { right(button, x + w - 6, y, Math.max(44, textRenderer.getWidth(action.getString()) + 12), 12); }
-        @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
-            Theme.text(ctx, Theme.fit(label.getString(), button.x - x - 10), x + 6, y + 4, Theme.MUTED);
-        }
-    }
-
     /** Help and reset links at the bottom of an expanded block. */
     private final class FooterLine extends Line {
         final Feature f;
@@ -555,194 +672,6 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             r = right(reset, r, y - 1, textRenderer.getWidth(t("reset_link").getString()) + 8, 12);
             right(help, r, y - 1, textRenderer.getWidth(t("help_link").getString()) + 8, 12);
             reset.enabled = modifiedDeep(f);
-        }
-    }
-
-    private final class SectionLine extends Line {
-        final String section, key;
-        final boolean open;
-        final int count;
-        SectionLine(String section, String key, boolean open, int count, int depth) {
-            this.section = section; this.key = key; this.open = open; this.count = count; this.depth = depth;
-            height = 14;
-        }
-        @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
-            boolean hover = mx >= x && mx < x + w && my >= y && my < y + height;
-            int color = hover ? Theme.TEXT : Theme.FAINT;
-            Theme.icon(ctx, open ? Icon.DOWN : Icon.RIGHT, x + 4, y + 3, color);
-            String title = t("section_" + section).getString() + (open ? "" : "  " + count);
-            Theme.text(ctx, title, x + 16, y + 3, color);
-        }
-        @Override boolean click(double mx, double my, int button) {
-            if (button != 0) return false;
-            if (!OPEN.remove(key)) OPEN.add(key);
-            dirty = true;
-            return true;
-        }
-    }
-
-    private Text label(Feature f, Setting<?> s) { return Text.translatable("mc.feature." + f.id() + "." + s.id()); }
-
-    /** Label without a trailing range such as "(0.2-2.5 b/t)", which the slider and tooltip already show. */
-    private static String shortLabel(String label) {
-        return label.replaceAll("\\s*[(（][^()（）]*\\d[^()（）]*[)）]\\s*$", "");
-    }
-
-    private static String number(double v) {
-        return BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
-    }
-
-    private final class SettingLine extends Line {
-        final Feature f;
-        final Setting<?> s;
-        final List<Node> controls = new ArrayList<>();
-        final boolean locked;
-        final Text reason;
-        Field field;
-
-        SettingLine(Feature f, Setting<?> s, int depth) {
-            this.f = f; this.s = s; this.depth = depth;
-            boolean unavailable = client.world != null && client.getServer() == null &&
-                    (f.id().equals("signal_path") && Set.of("order", "lifetime", "measured", "micro", "local_lifetime").contains(s.id())
-                            || f.id().equals("tick_priority") && s.id().equals("queue"));
-            boolean managed = Visuals.sharedRange(f) && VisualDisplay.managesRange() && (s.id().equals("pointed") || s.id().equals("radius"));
-            locked = unavailable || managed;
-            reason = managed ? t("managed_range") : t("local_only");
-            if (locked) controls.add(new Label(() -> reason, () -> Theme.FAINT));
-            else build();
-            nodes.addAll(controls);
-        }
-
-        private void set(String value) {
-            if (s.parse(value)) manager.changed();
-        }
-
-        private void build() {
-            switch (s.type()) {
-                case BOOLEAN -> controls.add(new Switch(() -> (Boolean) s.get(), () -> set(Boolean.toString(!(Boolean) s.get()))));
-                case ENUM -> {
-                    var choices = s.choices();
-                    controls.add(new Cycler(() -> Text.translatableWithFallback("mc.feature." + f.id() + "." + s.id() + "." + s.text(), s.text()),
-                            step -> set(choices.get(Math.floorMod(choices.indexOf(s.text()) + step, choices.size())))));
-                }
-                case INTEGER, DOUBLE -> {
-                    boolean integer = s.type() == Setting.Type.INTEGER;
-                    double span = s.max() - s.min();
-                    int decimals = integer ? 0 : span <= .5 ? 3 : span <= 10 ? 2 : 1;
-                    if (!Double.isNaN(s.min())) {
-                        controls.add(new Slider(() -> ((Number) s.get()).doubleValue(), v -> {
-                            set(integer ? Long.toString(Math.round(v)) : number(v));
-                            syncField();
-                        }, s.min(), s.max(), decimals));
-                    }
-                    controls.add(field(40));
-                }
-                case COLOR -> {
-                    controls.add(new Swatch(s::text));
-                    controls.add(field(60));
-                }
-                default -> controls.add(field(-1));
-            }
-        }
-
-        private Field field(int width) {
-            var widget = new TextFieldWidget(textRenderer, 0, 0, Math.max(20, width), 10, label(f, s));
-            widget.setMaxLength(Math.max(4096, s.text().length()));
-            widget.setText(s.text());
-            widget.setChangedListener(value -> {
-                boolean valid = s.parse(value);
-                if (valid) manager.changed();
-                widget.setEditableColor(valid ? Theme.TEXT : Theme.DANGER);
-            });
-            field = new Field(widget);
-            field.w = width;
-            return field;
-        }
-
-        void syncField() {
-            if (field != null && !field.widget.isFocused() && !field.widget.getText().equals(s.text())) field.widget.setText(s.text());
-        }
-
-        @Override void layout(int x, int y, int w) {
-            int r = x + w - 6;
-            syncField();
-            for (int i = controls.size() - 1; i >= 0; i--) {
-                Node n = controls.get(i);
-                int width = n instanceof Switch ? 18 : n instanceof Cycler ? Math.min(110, Math.max(72, w / 4))
-                        : n instanceof Slider ? Math.min(90, Math.max(50, w / 5)) : n instanceof Swatch ? 12
-                        : n instanceof Label ? Math.min(160, textRenderer.getWidth(reason.getString()) + 4)
-                        : n.w > 0 ? n.w : Math.min(180, Math.max(90, w / 3));
-                r = right(n, r, y, width, n instanceof Switch ? 10 : 12);
-            }
-        }
-
-        @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
-            int limit = controls.get(0).x - x - 14;
-            String text = shortLabel(label(f, s).getString());
-            String shown = Theme.fit(text, limit);
-            Theme.text(ctx, shown, x + 6, y + 4, Theme.MUTED);
-            // Changed from default: a small accent dot instead of recoloring the whole label.
-            if (s.modified()) dot(ctx, x + 9 + textRenderer.getWidth(shown), y + 7);
-        }
-
-        @Override List<Text> tip(int mx, int my) {
-            if (mx > controls.get(0).x - 4) return null;
-            var out = new ArrayList<Text>();
-            out.add(label(f, s));
-            if (locked) out.add(reason);
-            // Numbers carry the setting's unit (2.0 timing settings: ms), since range and default are bare values.
-            String unit = s.unit().isEmpty() ? "" : " " + s.unit();
-            if (!Double.isNaN(s.min())) out.add(t("range", number(s.min()) + unit, number(s.max()) + unit));
-            String initial = s.initial().toString();
-            out.add(t("default_value", s.type() == Setting.Type.ENUM
-                    ? Text.translatableWithFallback("mc.feature." + f.id() + "." + s.id() + "." + initial, initial) : Text.literal(initial + unit)));
-            // 2.0 timing settings: milliseconds, with the macro units accepted when typing.
-            if ("ms".equals(s.unit())) out.add(t("duration_hint"));
-            out.add(t("setting_hint"));
-            return out;
-        }
-
-        @Override boolean click(double mx, double my, int button) {
-            if (button == 1 && !locked) { s.reset(); manager.changed(); syncField(); return true; }
-            return false;
-        }
-    }
-
-    private final class LayoutLine extends Line {
-        final VisualDisplay display;
-        final String id;
-        final Node toggle, row, up, down;
-        LayoutLine(VisualDisplay display, String id, int depth) {
-            this.display = display; this.id = id; this.depth = depth;
-            var field = display.field(id);
-            var line = display.row(id);
-            toggle = new Switch(() -> display.custom() ? field.get() : true, () -> { field.parse(Boolean.toString(!field.get())); manager.changed(); });
-            toggle.tip(t("custom_hint"));
-            row = new Cycler(() -> t("line_" + line.get()), step -> {
-                var c = line.choices();
-                line.parse(c.get(Math.floorMod(c.indexOf(line.get()) + step, c.size())));
-                manager.changed();
-            });
-            row.tip(t("layout_hint"));
-            up = new Button((Text) null, Icon.UP, () -> { display.move(id, -1); dirty = true; }).style(Style.GHOST).tip(t("move_up"));
-            down = new Button((Text) null, Icon.DOWN_ARROW, () -> { display.move(id, 1); dirty = true; }).style(Style.GHOST).tip(t("move_down"));
-            nodes.addAll(List.of(toggle, row, up, down));
-        }
-        @Override void layout(int x, int y, int w) {
-            int r = x + w - 6;
-            int index = display.order().indexOf(id);
-            r = right(down, r, y, 12, 12);
-            r = right(up, r, y, 12, 12);
-            r = right(row, r, y, 64, 12);
-            right(toggle, r, y, 18, 10);
-            toggle.enabled = display.custom();
-            up.enabled = index > 0;
-            down.enabled = index < display.order().size() - 1;
-        }
-        @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
-            int index = display.order().indexOf(id);
-            Theme.text(ctx, Theme.fit((index + 1) + ". " + label(display, display.field(id)).getString(), toggle.x - x - 10),
-                    x + 6, y + 4, Theme.MUTED);
         }
     }
 
@@ -764,7 +693,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
             boolean hover = mx >= x && mx < x + w && my >= y && my < y + height;
-            if (hover) Theme.round(ctx, x, y, w, height, Theme.alpha(Theme.HOVER, 0x90));
+            if (hover) Theme.box(ctx, x, y, w, height, Theme.alpha(Theme.HOVER, 0x90));
             String shown = Theme.fit(b.label.getString(), key.x - x - 16);
             Theme.text(ctx, shown, x + 6, y + 4, Theme.TEXT);
             if (bindingChanged(b)) dot(ctx, x + 9 + textRenderer.getWidth(shown), y + 7);
@@ -772,7 +701,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         @Override List<Text> tip(int mx, int my) { return mx < key.x ? List.of(b.label, t("key_reset_hint")) : null; }
         @Override boolean click(double mx, double my, int button) {
             if (button != 1) return false;
-            b.write.accept(b.initial);
+            writeBinding(b, b.initial);
             if (b.feature != null) manager.setMode(b.feature, b.feature.triggerModes().get(0));
             return true;
         }
@@ -788,7 +717,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         }
         @Override void layout(int x, int y, int w) { right(toggle, x + w - 4, y, 18, 10); }
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
-            Theme.text(ctx, Theme.fit(label.getString(), toggle.x - x - 12), x + 6, y + 4, Theme.TEXT);
+            // Muted like the setting rows that follow it in the interface section.
+            Theme.text(ctx, Theme.fit(label.getString(), toggle.x - x - 12), x + 6, y + 4, Theme.MUTED);
         }
         @Override List<Text> tip(int mx, int my) { return List.of(label, hint); }
     }
@@ -798,6 +728,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     // ======================================================================================================
 
     private void resetGroup(Feature owner) {
+        conflictCache.clear();
         manager.reset(owner);
         for (var f : manager.features()) if (owner.id().equals(f.parentId())) manager.reset(f);
         dirty = true;
@@ -831,9 +762,9 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             var wrapped = textRenderer.wrapLines(message, w - 20);
             int h = 36 + wrapped.size() * 10;
             int x = (width - w) / 2, y = (height - h) / 2;
-            Theme.round(ctx, x, y, w, h, Theme.SURFACE);
-            Theme.outline(ctx, x, y, w, h, Theme.BORDER);
-            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 10, y + 10 + i * 10, Theme.TEXT, false);
+            Theme.box(ctx, x, y, w, h, Theme.SURFACE);
+            Theme.frame(ctx, x, y, w, h, Theme.BORDER);
+            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 10, y + 10 + i * 10, Theme.TEXT, true);
             cancel.x = x + w - 108; cancel.y = y + h - 20; cancel.w = 48; cancel.h = 12;
             ok.x = x + w - 56; ok.y = y + h - 20; ok.w = 48; ok.h = 12;
             cancel.render(ctx, mx, my, delta);
@@ -858,7 +789,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
 
     @Override public void render(DrawContext ctx, int mx, int my, float delta) {
         renderBackground(ctx, mx, my, delta);
-        if (modal != null || recording != null) { mx = -1; my = -1; }
+        int realX = mx, realY = my;
+        if (modal != null || recording != null || pinMenu != null) { mx = -1; my = -1; }
         long now = Util.getMeasuringTimeNano();
         double dt = Math.min(.1, (now - lastFrame) / 1e9);
         lastFrame = now;
@@ -869,8 +801,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         // Panel and header.
         Theme.glass(ctx, px, py, pw, ph);
         Theme.text(ctx, "Modular Circuit", px + PAD + 4, py + 9, Theme.TEXT);
-        if (!manager.master()) Theme.text(ctx, t("paused").getString(), px + PAD + 10 + textRenderer.getWidth("Modular Circuit"), py + 9, Theme.DANGER);
-        else Theme.text(ctx, version(), px + PAD + 10 + textRenderer.getWidth("Modular Circuit"), py + 9, Theme.FAINT);
+        if (!manager.master()) Theme.text(ctx, pausedText, px + PAD + 10 + titleWidth, py + 9, Theme.DANGER);
+        else Theme.text(ctx, versionText, px + PAD + 10 + titleWidth, py + 9, Theme.FAINT);
         ctx.fill(px + PAD, py + 40, px + pw - PAD, py + 41, Theme.alpha(Theme.BORDER, 0x90));
 
         // Content list with clipping.
@@ -903,20 +835,20 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             int thumbH = thumbHeight();
             int thumbY = vy + (int) Math.round((vh - thumbH) * scroll / maxScroll());
             ctx.fill(barX(), vy, barX() + bw, vy + vh, Theme.alpha(Theme.BORDER, 0x70));
-            ctx.fill(barX(), thumbY, barX() + bw, thumbY + thumbH, hover ? Theme.ACCENT : Theme.alpha(Theme.MUTED, 0xA0));
+            ctx.fill(barX(), thumbY, barX() + bw, thumbY + thumbH, hover ? Theme.markAt(barX(), thumbY) : Theme.alpha(Theme.MUTED, 0xA0));
         }
 
         for (Node n : chrome) {
             n.render(ctx, mx, my, delta);
             if (tooltip == null && n.over(mx, my) && n.tip != null) tooltip = n.tip.get();
         }
-        // Toast: a small pill at the bottom of the panel, only while a message is fresh.
+        // Toast: a small box at the bottom of the panel, only while a message is fresh.
         if (toast != null && Util.getMeasuringTimeMs() < toastUntil) {
             String text = Theme.fit(toast.getString(), pw - 40);
             int tw = textRenderer.getWidth(text) + 12;
             int tx = px + (pw - tw) / 2, ty = py + ph - 20;
-            Theme.round(ctx, tx, ty, tw, 14, Theme.alpha(Theme.BG, 0xF0));
-            Theme.outline(ctx, tx, ty, tw, 14, Theme.BORDER);
+            Theme.box(ctx, tx, ty, tw, 14, Theme.alpha(Theme.BG, 0xF0));
+            Theme.frame(ctx, tx, ty, tw, 14, Theme.BORDER);
             Theme.text(ctx, text, tx + 6, ty + 3, Theme.SUCCESS);
         }
 
@@ -933,8 +865,10 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             Theme.centered(ctx, keys, width / 2, height / 2 - 10, Theme.ACCENT);
             var wrapped = textRenderer.wrapLines(t("record"), Math.min(320, width - 40));
             for (int i = 0; i < wrapped.size(); i++)
-                ctx.drawText(textRenderer, wrapped.get(i), (width - textRenderer.getWidth(wrapped.get(i))) / 2, height / 2 + 14 + i * 10, Theme.MUTED, false);
+                ctx.drawText(textRenderer, wrapped.get(i), (width - textRenderer.getWidth(wrapped.get(i))) / 2, height / 2 + 14 + i * 10, Theme.MUTED, true);
             ctx.getMatrices().pop();
+        } else if (pinMenu != null) {
+            pinMenu.render(ctx, realX, realY);
         } else if (tooltip != null) {
             Theme.tooltip(ctx, tooltip, mx, my, width, height);
         }
@@ -971,6 +905,11 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         if (recording != null) { recording = null; return true; }
         if (modal != null) {
             if (!modal.ok.click(mx, my, button)) modal.cancel.click(mx, my, button);
+            return true;
+        }
+        if (pinMenu != null) {
+            pinMenu.click(mx, my, button);
+            pinMenu = null;
             return true;
         }
         for (Node n : chrome) {
@@ -1028,6 +967,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         if (recording != null || modal != null || vertical == 0) return false;
+        pinMenu = null; // its anchor would scroll away
         // Shift + wheel adjusts the hovered slider or choice; plain wheel always scrolls the list.
         if (hasShiftDown()) for (Node n : visibleNodes()) if (n.over(mx, my) && n.scroll(vertical)) return true;
         target = Math.max(0, Math.min(maxScroll(), target - vertical * 24));
@@ -1044,6 +984,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             }
             return true;
         }
+        if (pinMenu != null && key == GLFW.GLFW_KEY_ESCAPE) { pinMenu = null; return true; }
         if (modal != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) modal = null;
             else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) modal.ok.click(modal.ok.x + 1, modal.ok.y + 1, 0);
@@ -1077,7 +1018,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     }
 
     private void finishRecording(String keys) {
-        recording.write.accept(keys);
+        writeBinding(recording, keys);
         recording = null;
         dirty = true;
     }
@@ -1094,6 +1035,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     }
 
     @Override public void close() {
+        if (pinMenu != null) { pinMenu = null; return; }
         if (modal != null) { modal = null; return; }
         if (!query.isBlank()) { search.widget.setText(""); return; }
         client.setScreen(parent);

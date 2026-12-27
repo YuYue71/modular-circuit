@@ -4,6 +4,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.projectile.FireworkRocketEntity;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -37,10 +38,36 @@ public final class Glide {
      * that was not blocked; y unused). Safety.resume reads it to tell when the player sits against that obstacle.
      */
     private static Vec3d crashDir = Vec3d.ZERO;
+    /**
+     * 2.1.1: a landing report went out (the crash guard, a fold, a singleplayer hover), so the server ends its glide on
+     * its next tick, while the client still shows one for a round trip. Until a START goes out again (redeployed,
+     * seed), track() runs the server's air physics, not a glide: the hover's estimate used to glide on into the wall
+     * there and read the velocity as cleared, while the server's air ticks only decayed it, and the re-deployed glide
+     * then crashed (measured: estimate 0.2 blocks per tick, server 0.61).
+     */
+    private static boolean stopped;
+    /** The estimate before the last advance, so a START sent after it can redo that tick as a glide tick (redeployed). */
+    private static Vec3d prev;
 
     static void persist(boolean on) { persist = on; }
 
-    static void reset() { server = null; trackedAge = -1; }
+    static void reset() { server = null; prev = null; trackedAge = -1; stopped = false; }
+
+    /** A landing report went out: the server's next ticks are air ticks until a START (see stopped). */
+    static void stopped() { if (server != null) stopped = true; }
+
+    /**
+     * A hover session sent START_FALL_FLYING at the end of this tick, after track() advanced the estimate by an air
+     * tick: the server takes the START before its next tick, which is a glide tick, so that advance is redone as one.
+     */
+    static void redeployed(ClientPlayerEntity player) {
+        stopped = false;
+        if (prev == null || trackedAge != player.age) return;
+        Vec3d v = step(prev, player.getRotationVector(), player.getPitch(), player.hasStatusEffect(StatusEffects.SLOW_FALLING));
+        Vec3d moved = collide(player, v, player.getBoundingBox());
+        server = new Vec3d(MathHelper.approximatelyEquals(moved.x, v.x) ? v.x : 0, moved.y != v.y ? 0 : v.y,
+                MathHelper.approximatelyEquals(moved.z, v.z) ? v.z : 0);
+    }
 
     /** The estimate of the server's glide velocity; null when not tracked. */
     static Vec3d velocity() { return server; }
@@ -55,7 +82,9 @@ public final class Glide {
      */
     static void seed(Vec3d v) {
         server = v;
+        prev = null;
         trackedAge = -1;
+        stopped = false;
     }
 
     /**
@@ -88,7 +117,7 @@ public final class Glide {
     static void track(ClientPlayerEntity player) {
         if (player.age == trackedAge && server != null) return;
         trackedAge = player.age;
-        if (!(player.isFallFlying() || persist) || player.isTouchingWater() || player.isInLava()) { server = null; return; }
+        if (!(player.isFallFlying() || persist) || player.isTouchingWater() || player.isInLava()) { server = null; prev = null; stopped = false; return; }
         if (server == null) {
             // At glide start the server falls as fast as the client, but without input it barely moves sideways.
             // Risk: a vanilla riptide launch moved both sides alike, so the client's velocity is kept then.
@@ -97,11 +126,12 @@ public final class Glide {
         }
         Vec3d look = player.getRotationVector();
         Vec3d v = server;
-        if (!player.isFallFlying()) {
-            // The server does not glide now (its move touched ground, or a crash was reported): its normal air physics run.
+        prev = v;
+        if (!player.isFallFlying() || stopped) {
+            // The server does not glide now (its move touched ground, or a landing was reported): its normal air physics run.
             Vec3d moved = collide(player, v, player.getBoundingBox());
             server = fall(new Vec3d(MathHelper.approximatelyEquals(moved.x, v.x) ? v.x : 0, moved.y != v.y ? 0 : v.y,
-                    MathHelper.approximatelyEquals(moved.z, v.z) ? v.z : 0));
+                    MathHelper.approximatelyEquals(moved.z, v.z) ? v.z : 0), airDrag(player));
             return;
         }
         if (boosted(player))
@@ -115,7 +145,22 @@ public final class Glide {
     }
 
     /** Velocity after a tick of ordinary air physics (LivingEntity.travel, not gliding): gravity 0.08 and drag 0.98 on y, 0.91 on x and z. */
-    static Vec3d fall(Vec3d v) { return new Vec3d(v.x * .91, (v.y - .08) * .98, v.z * .91); }
+    static Vec3d fall(Vec3d v) { return fall(v, .91); }
+
+    /** Same with the horizontal drag the server applies this tick (airDrag). */
+    static Vec3d fall(Vec3d v, double drag) { return new Vec3d(v.x * drag, (v.y - .08) * .98, v.z * drag); }
+
+    /**
+     * Horizontal drag of the server's next air tick: 0.91, or, while the last packet reported the ground (a landing
+     * report), the slipperiness of the block below times 0.91 (LivingEntity.travel; 0.546 over stone and over air,
+     * as measured right after a crash report). The block is the one Entity.getVelocityAffectingPos reads.
+     */
+    private static double airDrag(ClientPlayerEntity player) {
+        if (!Safety.sentGround()) return .91;
+        Box box = player.getBoundingBox();
+        BlockPos below = BlockPos.ofFloored(player.getX(), box.minY - .5000001, player.getZ());
+        return player.getWorld().getBlockState(below).getBlock().getSlipperiness() * .91;
+    }
 
     /** Damage the server deals for a glide tick: speed before the tick, the velocity after its update and the move that came of it. */
     static double kinetic(double before, Vec3d v, Vec3d moved) {
@@ -143,8 +188,44 @@ public final class Glide {
      * glide is not tracked.
      */
     static boolean kineticAhead(ClientPlayerEntity player) {
-        Vec3d s = server;
+        // The server's glide already ended (a landing went out): nothing of it can crash until a START.
+        return !stopped && glideCrashes(player);
+    }
+
+    /**
+     * 2.1.1: whether a START sent now would start a glide that crashes in its first two ticks. A hover session asks
+     * before it deploys again: the guard cannot answer the first glide tick after a START, which the server runs right
+     * after this tick's packet, from this tick's position and from the velocity before this tick's advance (prev; the
+     * advance assumed an air tick, whose move into the wall would read as cleared). Measured: deployed on such a cleared
+     * estimate, the glide started at 0.69 blocks per tick into a wall 0.62 away and hurt.
+     */
+    static boolean crashOnRestart(ClientPlayerEntity player) {
+        return glideCrashes(player, trackedAge == player.age && prev != null ? prev : server);
+    }
+
+    private static boolean glideCrashes(ClientPlayerEntity player) { return glideCrashes(player, server); }
+
+    /**
+     * 2.1.1: margin on the horizontal speed of a hover session's estimate (persist): times HOVER_SCALE plus HOVER_ADD.
+     * A hover holds still, so the server's glide moves from the same point every tick and only its growing speed decides
+     * when it reaches a wall. Measured on the integrated server: the estimate's speed grew a little slower than the
+     * server's (0.518 against 0.540 late in a cycle), so the guard fired about 0.04 blocks per tick before the wall; on a
+     * dedicated server one extra server tick or a report a tick late used that up and the glide hit a wall 0.75 away
+     * (-4.4). The margin moves the guard about 8 ticks earlier there; the cost is a re-deploy more often near walls.
+     * Plain glides move with the client, which sees the wall coming, and keep the exact estimate.
+     */
+    private static final double HOVER_SCALE = 1.1, HOVER_ADD = .06;
+
+    /** kineticAhead's prediction from velocity s, without the check that the server glides now. */
+    private static boolean glideCrashes(ClientPlayerEntity player, Vec3d s) {
         if (s == null) return false;
+        if (persist) {
+            double h = Math.hypot(s.x, s.z);
+            if (h > 1e-3) {
+                double k = (h * HOVER_SCALE + HOVER_ADD) / h;
+                s = new Vec3d(s.x * k, s.y, s.z * k);
+            }
+        }
         Vec3d look = player.getRotationVector();
         Box box = player.getBoundingBox();
         // Velocity the client moves by next tick (vanilla glide, cruise or hover), so where its next packet will be.

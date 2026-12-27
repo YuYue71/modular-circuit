@@ -19,6 +19,8 @@ import org.lwjgl.glfw.GLFW;
  * held first kept working once movement started. Any other held key still makes it a different shortcut, as exact
  * matching did: F3 debug combinations and other mods' chords stay theirs, and a longer configured chord wins over its
  * shorter part (shadowed).
+ * 2.2: a press binding whose keys start a longer configured chord (Y under Y + C) acts on its release instead, and only
+ * when no other shortcut was pressed while it was held. Otherwise pressing Y + C also fired Y on the way.
  * Depends on: MaLiLib KeybindMulti and KeyCodes; GameOptions.allKeys for the game controls; FeatureManager.conflict
  * knows the configured chords.
  */
@@ -29,9 +31,15 @@ public final class Shortcut {
     /** Most extra keys tried when looking for a longer chord; 63 combinations at most. */
     private static final int EXTRA = 6;
 
+    /** Presses seen by every shortcut, client thread only. A changed count means another shortcut was pressed. */
+    private static int presses;
+
     private int epoch = -1;
     private boolean armed;
     private long first = -1;
+    /** Set at each press: this press waits for the release (see the class note), and the count it started at. */
+    private boolean deferred;
+    private int pressedAt;
 
     boolean edge(int generation, String mode, boolean press, long now) {
         if (generation != epoch) {
@@ -104,6 +112,7 @@ public final class Shortcut {
         key.setCallback((action, ignored) -> {
             var client = MinecraftClient.getInstance();
             boolean press = action == KeyAction.PRESS;
+            if (press) presses++;
             if (!press) release.run();
             if (client.currentScreen != null || !client.isWindowFocused() || !allowed.getAsBoolean()) {
                 state.epoch = -1;
@@ -115,11 +124,16 @@ public final class Shortcut {
                 // A held key that is no game control makes this another shortcut (F3 debug keys, other mods' chords),
                 // and a longer configured chord takes precedence: leave the press to them, unarmed for the release.
                 if (held.stream().anyMatch(code -> !control(client, code)) || shadowed(manager, own, held)) return false;
+                state.deferred = mode.equals("press") && manager.extended(value);
+                state.pressedAt = presses;
             }
-            boolean trigger = state.edge(manager.inputEpoch(), mode, press, net.minecraft.util.Util.getMeasuringTimeMs());
+            String effective = state.deferred ? "release" : mode;
+            boolean trigger = state.edge(manager.inputEpoch(), effective, press, net.minecraft.util.Util.getMeasuringTimeMs());
             if (!trigger) return press;
             // MaLiLib may also report release when an unrelated key changes the chord.
             if (!press && down(key)) return false;
+            // A deferred key gives way to the longer chord pressed while it was held.
+            if (!press && state.deferred && presses != state.pressedAt) return false;
             boolean consumed = fire.test(key);
             if (client.currentScreen != null) state.epoch = -1;
             return consumed;

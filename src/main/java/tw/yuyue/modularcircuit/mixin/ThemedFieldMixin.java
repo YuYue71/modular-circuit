@@ -20,7 +20,7 @@ abstract class ThemedFieldMixin {
     private void modularCircuit$field(DrawContext ctx, Identifier texture, int x, int y, int w, int h, Operation<Void> original) {
         if (!(MinecraftClient.getInstance().currentScreen instanceof Themed)) { original.call(ctx, texture, x, y, w, h); return; }
         var self = (TextFieldWidget) (Object) this;
-        Theme.round(ctx, x, y, w, h, Theme.BG);
-        Theme.outline(ctx, x, y, w, h, self.isFocused() ? Theme.ACCENT : Theme.EDGE);
+        Theme.box(ctx, x, y, w, h, Theme.BG);
+        Theme.frame(ctx, x, y, w, h, self.isFocused() ? Theme.MARK : Theme.EDGE);
     }
 }

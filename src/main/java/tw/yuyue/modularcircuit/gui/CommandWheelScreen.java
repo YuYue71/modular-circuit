@@ -19,7 +19,8 @@ public final class CommandWheelScreen extends Screen {
                           boolean names, boolean preview, boolean sound, boolean scroll) {}
 
     private static final double TURN = 2*Math.PI;
-    private static final int GOLD = 0xffdf87, WHITE = 0xf0f7fb, DIM = 0x9faebe;
+    /** 2.2 plain theme: grey slots, a white edge on the pointed slot, vanilla yellow for its name. */
+    private static final int GOLD = 0xffff55, WHITE = 0xe6e8ee, DIM = 0x9ca2af;
     private final CommandKeys commands;
     private final Options opt;
     private final boolean hold;
@@ -139,11 +140,13 @@ public final class CommandWheelScreen extends Screen {
     private void caption(DrawContext ctx,String text,int y,int color) {
         String shown = fit(text,width-16);
         int half = textRenderer.getWidth(shown)/2+5;
-        ctx.fill(-half,y-7,half,y+7,0xdc091421);
+        ctx.fill(-half,y-7,half,y+7,tw.yuyue.modularcircuit.gui.theme.Theme.lift(0xdc0a0c11));
         line(ctx,shown,0,y,color);
     }
 
     @Override public void render(DrawContext ctx,int mx,int my,float delta) {
+        // No themed backdrop here, so the interface brightness and mark are read first.
+        tw.yuyue.modularcircuit.gui.theme.Theme.refresh();
         int next = hit(mx,my);
         if (next!=selected) {
             selected=next;
@@ -156,16 +159,19 @@ public final class CommandWheelScreen extends Screen {
         var matrices=ctx.getMatrices();
         matrices.push();
         matrices.translate(width/2,height/2,0);
-        arc(ctx,0,inner-1,0,TURN,alpha | 0x070f19);
+        arc(ctx,0,inner-1,0,TURN,alpha | tw.yuyue.modularcircuit.gui.theme.Theme.lift(0x0a0c11) & 0xffffff);
         double cancel = radius*opt.center/100.0;
-        arc(ctx,cancel-1,cancel,0,TURN,selected<0?0x9077cdec:0x40476277);
+        arc(ctx,cancel-1,cancel,0,TURN,selected<0?tw.yuyue.modularcircuit.gui.theme.Theme.alpha(tw.yuyue.modularcircuit.gui.theme.Theme.MARK,0x90):tw.yuyue.modularcircuit.gui.theme.Theme.alpha(tw.yuyue.modularcircuit.gui.theme.Theme.EDGE_HOVER,0x40));
         for (int i=0;i<opt.slots;i++) {
             double a=(i-.5)*step+.012,b=(i+.5)*step-.012;
             boolean focus=i==selected;
             boolean active=entries[i]!=null && commands.available(entries[i]);
-            int edge=focus?(active?GOLD:0xd79272):(active?0x648eaa:0x384657);
+            // Slot fills and edges take the interface brightness; the pointed slot's edge takes the mark colour.
+            int edge=focus?(active?tw.yuyue.modularcircuit.gui.theme.Theme.MARK:0xb05050):tw.yuyue.modularcircuit.gui.theme.Theme.lift(active?0x4a5061:0x2a2e38);
+            // Rainbow: an active slot's edge takes the flowing hue at its outer middle, so the colours run round.
+            if (tw.yuyue.modularcircuit.gui.theme.Theme.flowing() && active) edge=tw.yuyue.modularcircuit.gui.theme.Theme.flow((float)(width/2+Math.sin(i*step)*radius),(float)(height/2-Math.cos(i*step)*radius)) & 0xffffff;
             int outer=radius+(focus?3:0);
-            arc(ctx,inner,outer,a,b,alpha | (focus?(active?0x8c6329:0x563e3a):(active?0x16354c:0x101b28)));
+            arc(ctx,inner,outer,a,b,alpha | tw.yuyue.modularcircuit.gui.theme.Theme.lift(focus?(active?0x3a3d46:0x3a2a2a):(active?0x1f222b:0x121419)) & 0xffffff);
             arc(ctx,outer-(focus?3:1),outer,a,b,0xff000000 | edge);
         }
         ctx.draw();
@@ -198,9 +204,9 @@ public final class CommandWheelScreen extends Screen {
             }
         }
         String heading=pages.get(page)+"   "+(page+1)+" / "+pages.size();
-        caption(ctx,pages.size()>1?"<   "+heading+"   >":heading,-radius-12,GOLD);
+        caption(ctx,pages.size()>1?"<   "+heading+"   >":heading,-radius-12,WHITE);
         String hint=commands.entries().stream().noneMatch(e->e.slot()>0)?tr("setup"):tr(hold?"hold":"toggle");
-        caption(ctx,hint,radius+12,WHITE);
+        caption(ctx,hint,radius+12,DIM);
         matrices.pop();
     }
 }

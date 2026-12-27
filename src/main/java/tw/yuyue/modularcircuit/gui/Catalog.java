@@ -49,6 +49,7 @@ public final class Catalog {
                 List.of("bow_aimbot"),
                 List.of("crystal_aura", "bed_aura", "anchor_aura")));
         ORDER.put("general", List.of(
+                List.of("quick_panel"),
                 List.of("command_keys", "command_wheel", "sequence_replay"),
                 List.of("auto_reconnect", "auto_log", "anti_afk"),
                 List.of("tick_monitor", "connection_diag", "perf_monitor", "client_timer")));

@@ -184,7 +184,7 @@ public final class Routine {
             var tr = MinecraftClient.getInstance().textRenderer;
             String text = counting ? I18n.translate("mc.ui.reconnect_in", secondsLeft(), tries + 1, attempts.get())
                     : state.isEmpty() ? "" : I18n.translate(state);
-            if (!text.isEmpty()) ctx.drawCenteredTextWithShadow(tr, text, width / 2, 12, 0xE2C28A);
+            if (!text.isEmpty()) ctx.drawCenteredTextWithShadow(tr, text, width / 2, 12, 0xFFFF55);
         }
     }
 
@@ -284,11 +284,12 @@ public final class Routine {
             double tps = tps(), quiet = silence();
             String text = I18n.translate("mc.ui.tick_hud", tps < 0 ? "--" : String.format(Locale.ROOT, "%.1f", tps), ping() < 0 ? "--" : ping());
             if (quiet > 3) text += "  " + I18n.translate("mc.ui.tick_silent", (int) quiet);
-            int color = quiet > 3 || tps >= 0 && tps < warn.get() ? 0xFFAFA4 : 0x7FC9B3;
+            // Vanilla red and green (2.2), like the rest of the interface.
+            int color = quiet > 3 || tps >= 0 && tps < warn.get() ? 0xFF5555 : 0x55FF55;
             int w = client.textRenderer.getWidth(text);
             int x = side.get().equals("top_left") ? 4 : ctx.getScaledWindowWidth() - w - 4;
             ctx.fill(x - 2, 2, x + w + 2, 13, 0x80050609);
-            ctx.drawText(client.textRenderer, text, x, 4, color, false);
+            ctx.drawText(client.textRenderer, text, x, 4, color, true);
         }
     }
 

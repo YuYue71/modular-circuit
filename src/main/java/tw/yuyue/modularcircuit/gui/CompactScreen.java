@@ -11,7 +11,8 @@ import java.util.function.Consumer;
 public abstract class CompactScreen extends Screen implements tw.yuyue.modularcircuit.gui.theme.Themed {
     protected final Screen parent;
     protected int left, top, span;
-    protected static final int GOLD = 0xe2c28a, DIM = 0x9cabb7, WHITE = 0xe6ebef, RED = 0xffafa4;
+    /** Theme colours without alpha (2.2): GOLD is vanilla yellow, the content highlight; titles are WHITE. */
+    protected static final int GOLD = 0xffff55, DIM = 0x9ca2af, WHITE = 0xe6e8ee, RED = 0xff5555;
 
     protected CompactScreen(Screen parent, String id) {
         super(Text.translatable("mc.feature." + id + ".name"));
@@ -50,7 +51,7 @@ public abstract class CompactScreen extends Screen implements tw.yuyue.modularci
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
         tw.yuyue.modularcircuit.gui.theme.Theme.backdrop(ctx, width, height, delta);
         tw.yuyue.modularcircuit.gui.theme.Theme.glass(ctx, left-8, Math.max(2, top-2), span+16, height-2*Math.max(2, top-2));
-        line(ctx, 0, 6, titleWidth(), title.getString(), GOLD);
+        line(ctx, 0, 6, titleWidth(), title.getString(), WHITE);
     }
 
     @Override public void close() { client.setScreen(parent); }

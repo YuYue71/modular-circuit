@@ -504,16 +504,16 @@ abstract class TextFileScreen extends Screen implements Themed {
         else if (tip != null) Theme.tooltip(ctx, tip, mx, my, width, height);
     }
 
-    /** Text rows; the current one carries the accent. Returns the tooltip of the hovered row. */
+    /** Text rows; the current one is bright with a bar in the mark colour at its left. Returns the hovered row's tooltip. */
     private List<Text> list(DrawContext ctx, int mx, int my) {
         List<Text> tip = null;
         for (int i = 0; i < rows && listScroll + i < names.size(); i++) {
             String name = names.get(listScroll + i);
             int y = rowsTop + i * ROW;
             boolean selected = name.equals(current), hover = mx >= listX && mx < listX + listW && my >= y && my < y + 12;
-            if (selected || hover) Theme.round(ctx, listX, y, listW, 12, selected ? Theme.alpha(Theme.RAISED, 0xE0) : Theme.alpha(Theme.HOVER, 0x90));
-            if (selected) ctx.fill(listX + 1, y + 3, listX + 2, y + 9, Theme.ACCENT);
-            Theme.text(ctx, Theme.fit(name, listW - 12), listX + 6, y + 2, selected ? Theme.ACCENT : hover ? Theme.TEXT : Theme.MUTED);
+            if (selected || hover) Theme.box(ctx, listX, y, listW, 12, selected ? Theme.alpha(Theme.RAISED, 0xE0) : Theme.alpha(Theme.HOVER, 0x90));
+            if (selected) ctx.fill(listX + 1, y + 3, listX + 2, y + 9, Theme.markAt(listX + 1, y + 3));
+            Theme.text(ctx, Theme.fit(name, listW - 12), listX + 6, y + 2, selected || hover ? Theme.TEXT : Theme.MUTED);
             if (hover) {
                 Text where = Text.literal(display(lib.path(name)));
                 tip = selected ? List.of(where, t(lib.prefix() + "_active")) : List.of(where);
@@ -533,10 +533,10 @@ abstract class TextFileScreen extends Screen implements Themed {
 
     /** In place of the editor when the file cannot be edited safely. */
     private void blockedNote(DrawContext ctx) {
-        Theme.round(ctx, edX, edY, edW, edH, Theme.alpha(Theme.BG, 0xD0));
-        Theme.outline(ctx, edX, edY, edW, edH, Theme.EDGE);
+        Theme.box(ctx, edX, edY, edW, edH, Theme.alpha(Theme.BG, 0xD0));
+        Theme.frame(ctx, edX, edY, edW, edH, Theme.EDGE);
         var lines = textRenderer.wrapLines(blocked, edW - 16);
-        for (int i = 0; i < lines.size(); i++) ctx.drawText(textRenderer, lines.get(i), edX + 8, edY + 8 + i * 10, Theme.DANGER, false);
+        for (int i = 0; i < lines.size(); i++) ctx.drawText(textRenderer, lines.get(i), edX + 8, edY + 8 + i * 10, Theme.DANGER, true);
     }
 
     /** The kind's figures on the left (footerLeft); save state or a notice on the right. */
@@ -654,7 +654,7 @@ abstract class TextFileScreen extends Screen implements Themed {
     // Parts
     // ======================================================================================================
 
-    /** Multi-line box in the theme: flat dark field, accent edge when focused, slim scrollbar and page marks. */
+    /** Multi-line box in the theme: flat dark field, mark-coloured edge when focused, slim scrollbar and page marks. */
     private final class Editor extends EditBoxWidget {
         Editor(int x, int y, int w, int h) {
             super(TextFileScreen.this.textRenderer, x, y, w, h, t(lib.prefix() + "_placeholder"), TextFileScreen.this.title);
@@ -668,8 +668,8 @@ abstract class TextFileScreen extends Screen implements Themed {
         @Override protected double getDeltaYPerScroll() { return 18; }
 
         @Override protected void drawBox(DrawContext ctx, int x, int y, int w, int h) {
-            Theme.round(ctx, x, y, w, h, Theme.alpha(Theme.BG, 0xD0));
-            Theme.outline(ctx, x, y, w, h, isFocused() ? Theme.alpha(Theme.ACCENT, 0xB0) : isHovered() ? Theme.EDGE_HOVER : Theme.EDGE);
+            Theme.box(ctx, x, y, w, h, Theme.alpha(Theme.BG, 0xD0));
+            Theme.frame(ctx, x, y, w, h, isFocused() ? Theme.MARK : isHovered() ? Theme.EDGE_HOVER : Theme.EDGE);
         }
 
         @Override protected void renderContents(DrawContext ctx, int mx, int my, float delta) {
@@ -716,9 +716,9 @@ abstract class TextFileScreen extends Screen implements Themed {
             int w = Math.min(240, width - 40);
             var wrapped = textRenderer.wrapLines(message, w - 20);
             int h = 36 + wrapped.size() * 10, x = (width - w) / 2, y = (height - h) / 2;
-            Theme.round(ctx, x, y, w, h, Theme.SURFACE);
-            Theme.outline(ctx, x, y, w, h, Theme.BORDER);
-            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 10, y + 10 + i * 10, Theme.TEXT, false);
+            Theme.box(ctx, x, y, w, h, Theme.SURFACE);
+            Theme.frame(ctx, x, y, w, h, Theme.BORDER);
+            for (int i = 0; i < wrapped.size(); i++) ctx.drawText(textRenderer, wrapped.get(i), x + 10, y + 10 + i * 10, Theme.TEXT, true);
             set(cancel, x + w - 108, y + h - 20, 48);
             set(ok, x + w - 56, y + h - 20, 48);
             cancel.render(ctx, mx, my, delta);

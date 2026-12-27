@@ -189,75 +189,37 @@ final class Painter implements AutoCloseable {
      * where halos overlap (corners, crossings) there is no hard edge.
      */
     void line(Vec3d from,Vec3d to,int rgb,double width,boolean capped) {
+        line(from.x,from.y,from.z,to.x,to.y,to.z,rgb,width,capped);
+    }
+
+    /**
+     * line() on world coordinates given as numbers (2.2): the geometry runs in StripGeometry on the scratch buffers
+     * below, so a line allocates nothing. Same vertices as the former Vec3d math, bit for bit.
+     */
+    void line(double fx,double fy,double fz,double tx,double ty,double tz,int rgb,double width,boolean capped) {
         width*=widthFactor();
-        var a=from.subtract(camera.getPos());
-        var b=to.subtract(camera.getPos());
-        var normal=a.crossProduct(b);
-        if(normal.lengthSquared()<1e-16) return;
-        var unit=normal.normalize();
+        var eye=camera.getPos();
+        double ax=fx-eye.x, ay=fy-eye.y, az=fz-eye.z, bx=tx-eye.x, by=ty-eye.y, bz=tz-eye.z;
+        if(!StripGeometry.normal(ax,ay,az,bx,by,bz,UNIT)) return;
         beginShapes();
         int tint=color(rgb);
         var st=style();
         if (st!=null && st.glows()) {
             // Soft halo first, then a brightened core on top.
-            halo(a,b,unit,width*4.5,faded(tint,.42),capped);
+            int halo=faded(tint,.42), clear=halo&0xffffff;
+            int n=StripGeometry.halo(ax,ay,az,bx,by,bz,UNIT,width*4.5,capped,SCRATCH);
+            for (int i=0;i<n;i++) vertex(SCRATCH,i,StripGeometry.HALO_SOLID[i]?halo:clear);
             tint=(tint&0xff000000)|FrameStyle.core(tint&0xffffff);
         }
-        strip(a,b,unit,width,tint,capped);
-    }
-
-    /** Half the strip width at p (camera-relative), in world units: about 0.0016 rad of view each side per width unit. */
-    private static double half(Vec3d p, double width) { return Math.max(.0001, p.length() * .0016 * width); }
-
-    /**
-     * How far a cap reaches along the line at p so that on screen it is half the strip width: more for a line seen
-     * at a slant, at most twice that for one pointing nearly at the eye.
-     */
-    private static double cap(Vec3d p, Vec3d along, double width) {
-        double len = p.length();
-        double sin = len < 1e-9 ? 1 : along.crossProduct(p.multiply(1 / len)).length();
-        return half(p, width) / Math.max(.5, sin);
-    }
-
-    private void strip(Vec3d a,Vec3d b,Vec3d unit,double width,int tint,boolean capped) {
-        if (capped) {
-            var d = b.subtract(a);
-            double len = d.length();
-            if (len > 1e-9) {
-                var along = d.multiply(1 / len);
-                // The new ends stay on the same line, so the strip keeps its plane and normal.
-                a = a.subtract(along.multiply(cap(a, along, width)));
-                b = b.add(along.multiply(cap(b, along, width)));
-            }
-        }
-        var start=unit.multiply(half(a,width));
-        var end=unit.multiply(half(b,width));
-        vertex(a.add(start),tint);
-        vertex(b.add(end),tint);
-        vertex(b.subtract(end),tint);
-        vertex(a.subtract(start),tint);
+        StripGeometry.strip(ax,ay,az,bx,by,bz,UNIT,width,capped,SCRATCH);
+        for (int i=0;i<StripGeometry.STRIP;i++) vertex(SCRATCH,i,tint);
     }
 
     /**
-     * A halo: full tint along the line, fading to transparent at its sides and, when capped, past its ends. Quads keep
-     * strip()'s vertex order (+side from a to b, then back on the -side) so they face the same way.
+     * Scratch for StripGeometry: the side normal and up to 24 halo vertices. Static like the batches above, and safe
+     * for the same reason: Painter runs on the render thread only and a line finishes before the next one starts.
      */
-    private void halo(Vec3d a, Vec3d b, Vec3d unit, double width, int tint, boolean capped) {
-        int clear = tint & 0xffffff;
-        Vec3d sa = unit.multiply(half(a, width)), sb = unit.multiply(half(b, width));
-        vertex(a.add(sa), clear); vertex(b.add(sb), clear); vertex(b, tint); vertex(a, tint);
-        vertex(a, tint); vertex(b, tint); vertex(b.subtract(sb), clear); vertex(a.subtract(sa), clear);
-        if (!capped) return;
-        var d = b.subtract(a);
-        double len = d.length();
-        if (len < 1e-9) return;
-        var along = d.multiply(1 / len);
-        Vec3d ea = along.multiply(-cap(a, along, width)), eb = along.multiply(cap(b, along, width));
-        vertex(b.add(sb), clear); vertex(b.add(sb).add(eb), clear); vertex(b.add(eb), clear); vertex(b, tint);
-        vertex(b, tint); vertex(b.add(eb), clear); vertex(b.subtract(sb).add(eb), clear); vertex(b.subtract(sb), clear);
-        vertex(a.add(sa).add(ea), clear); vertex(a.add(sa), clear); vertex(a, tint); vertex(a.add(ea), clear);
-        vertex(a.add(ea), clear); vertex(a, tint); vertex(a.subtract(sa), clear); vertex(a.subtract(sa).add(ea), clear);
-    }
+    private static final double[] UNIT = new double[3], SCRATCH = new double[72];
 
     /**
      * Width of a strip that matches a 1 px GL line: the default strip is about 2.8 px wide at 1080p and 70 degrees
@@ -270,11 +232,11 @@ final class Painter implements AutoCloseable {
      * A hairline-like strip from a to b (camera-relative) for width factor k; nothing when the two are in line with the
      * eye. Capped for the edges of a frame, so its corners join.
      */
-    private void thin(Vec3d a, Vec3d b, int argb, double k, boolean capped) {
-        var normal = a.crossProduct(b);
-        if (normal.lengthSquared() < 1e-16) return;
+    private void thin(double ax, double ay, double az, double bx, double by, double bz, int argb, double k, boolean capped) {
+        if (!StripGeometry.normal(ax, ay, az, bx, by, bz, UNIT)) return;
         beginShapes();
-        strip(a, b, normal.normalize(), k * HAIR, argb, capped);
+        StripGeometry.strip(ax, ay, az, bx, by, bz, UNIT, k * HAIR, capped, SCRATCH);
+        for (int i = 0; i < StripGeometry.STRIP; i++) vertex(SCRATCH, i, argb);
     }
 
     private static int faded(int argb,double k) {
@@ -283,8 +245,13 @@ final class Painter implements AutoCloseable {
 
     private boolean glowing() { var st=style(); return st!=null && st.glows(); }
 
-    private void vertex(Vec3d v,int tint) {
-        SHAPES.vertex(view,(float)v.x,(float)v.y,(float)v.z).color(tint).next();
+    private void vertex(double x,double y,double z,int tint) {
+        SHAPES.vertex(view,(float)x,(float)y,(float)z).color(tint).next();
+    }
+
+    /** Vertex i of a StripGeometry buffer. */
+    private void vertex(double[] buffer,int i,int tint) {
+        vertex(buffer[3*i],buffer[3*i+1],buffer[3*i+2],tint);
     }
 
     void outline(Box bounds,int rgb) {
@@ -304,28 +271,33 @@ final class Painter implements AutoCloseable {
 
     /** 0 draws whole edges, 1 dashes, 2 only the corner thirds. */
     private void edges(Box bounds,int rgb,int kind) {
+        double lx=bounds.getLengthX(), ly=bounds.getLengthY(), lz=bounds.getLengthZ();
         for(int i=0;i<8;i++) {
-            var a=new Vec3d((i&1)==0?bounds.minX:bounds.maxX,(i&2)==0?bounds.minY:bounds.maxY,
-                    (i&4)==0?bounds.minZ:bounds.maxZ);
-            if((i&1)==0) edge(a,new Vec3d(bounds.getLengthX(),0,0),rgb,kind);
-            if((i&2)==0) edge(a,new Vec3d(0,bounds.getLengthY(),0),rgb,kind);
-            if((i&4)==0) edge(a,new Vec3d(0,0,bounds.getLengthZ()),rgb,kind);
+            double x=(i&1)==0?bounds.minX:bounds.maxX, y=(i&2)==0?bounds.minY:bounds.maxY, z=(i&4)==0?bounds.minZ:bounds.maxZ;
+            if((i&1)==0) edge(x,y,z,lx,0,0,rgb,kind);
+            if((i&2)==0) edge(x,y,z,0,ly,0,rgb,kind);
+            if((i&4)==0) edge(x,y,z,0,0,lz,rgb,kind);
         }
     }
 
-    private void edge(Vec3d a,Vec3d d,int rgb,int kind) {
+    /** One box edge from a along d, whole (kind 0), dashed (1) or as two corner pieces (2); numbers only (2.2). */
+    private void edge(double ax,double ay,double az,double dx,double dy,double dz,int rgb,int kind) {
         // edges() starts every edge at its lower end, so the edge two touching boxes share has the same a and d.
-        if (!drawnEdges.add(new Edge(snap(a), snap(a.add(d)), rgb, kind))) return;
-        double length=d.length();
-        if (kind==0 || length<1e-6) { line(a,a.add(d),rgb,1,true); return; }
+        double ex=ax+dx, ey=ay+dy, ez=az+dz;
+        if (!drawnEdges.add(new Edge(snap(ax,ay,az), snap(ex,ey,ez), rgb, kind))) return;
+        double length=Math.sqrt(dx*dx+dy*dy+dz*dz);
+        if (kind==0 || length<1e-6) { line(ax,ay,az,ex,ey,ez,rgb,1,true); return; }
         if (kind==1) {
             int n=Math.max(2,(int)Math.round(length/.25));
-            for (int i=0;i<n;i++) line(a.add(d.multiply(i/(double)n)),a.add(d.multiply((i+.55)/n)),rgb,1.3);
+            for (int i=0;i<n;i++) {
+                double s=i/(double)n, t=(i+.55)/n;
+                line(ax+dx*s,ay+dy*s,az+dz*s,ax+dx*t,ay+dy*t,az+dz*t,rgb,1.3,false);
+            }
             return;
         }
-        double piece=Math.min(.3,length*.28)/length;
-        line(a,a.add(d.multiply(piece)),rgb,1.6,true);
-        line(a.add(d.multiply(1-piece)),a.add(d),rgb,1.6,true);
+        double piece=Math.min(.3,length*.28)/length, rest=1-piece;
+        line(ax,ay,az,ax+dx*piece,ay+dy*piece,az+dz*piece,rgb,1.6,true);
+        line(ax+dx*rest,ay+dy*rest,az+dz*rest,ex,ey,ez,rgb,1.6,true);
     }
 
     /**
@@ -333,10 +305,13 @@ final class Painter implements AutoCloseable {
      * boxes grown or shrunk by less than 1/128 snap to the same edge. Risk: a wrap only merges two edges that are
      * also 1/64 block apart modulo that span, and then just one of them is skipped for this frame.
      */
-    private static long snap(Vec3d p) {
-        long x = Math.round(p.x * 64) & 0x1FFFFF, y = Math.round(p.y * 64) & 0x1FFFFF, z = Math.round(p.z * 64) & 0x1FFFFF;
+    private static long snap(double px, double py, double pz) {
+        long x = Math.round(px * 64) & 0x1FFFFF, y = Math.round(py * 64) & 0x1FFFFF, z = Math.round(pz * 64) & 0x1FFFFF;
         return x << 42 | y << 21 | z;
     }
+
+    /** The six faces of a box as corner indices (bit 0 max x, bit 1 max y, bit 2 max z), each wound as before 2.2. */
+    private static final int[][] FACES = {{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5}};
 
     /** Translucent faces at a third of the frame alpha. */
     private void fill(Box b,int rgb) {
@@ -344,11 +319,9 @@ final class Painter implements AutoCloseable {
         var e=camera.getPos();
         double x0=b.minX-e.x,y0=b.minY-e.y,z0=b.minZ-e.z,x1=b.maxX-e.x,y1=b.maxY-e.y,z1=b.maxZ-e.z;
         beginShapes();
-        double[][] faces={
-            {x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1},{x0,y1,z0, x0,y1,z1, x1,y1,z1, x1,y1,z0},
-            {x0,y0,z0, x0,y1,z0, x1,y1,z0, x1,y0,z0},{x0,y0,z1, x1,y0,z1, x1,y1,z1, x0,y1,z1},
-            {x0,y0,z0, x0,y0,z1, x0,y1,z1, x0,y1,z0},{x1,y0,z0, x1,y1,z0, x1,y1,z1, x1,y0,z1}};
-        for (var f:faces) for (int i=0;i<12;i+=3) vertex(new Vec3d(f[i],f[i+1],f[i+2]),argb);
+        // Corner c of the box: bit 0 picks x1, bit 1 y1, bit 2 z1. FACES lists each face's four corners in order.
+        for (int[] face:FACES) for (int c:face)
+            vertex((c&1)==0?x0:x1,(c&2)==0?y0:y1,(c&4)==0?z0:z1,argb);
     }
 
     void entityBox(Box bounds, int rgb) {
@@ -485,7 +458,7 @@ final class Painter implements AutoCloseable {
         int r = lighten(tint >> 16 & 255, t), g = lighten(tint >> 8 & 255, t), b = lighten(tint & 255, t);
         int argb = a << 24 | r << 16 | g << 8 | b;
         double k = widthFactor();
-        if (k != 1) { thin(from.subtract(eye), to.subtract(eye), argb, k, false); return; }
+        if (k != 1) { thin(from.x - eye.x, from.y - eye.y, from.z - eye.z, to.x - eye.x, to.y - eye.y, to.z - eye.z, argb, k, false); return; }
         beginLines();
         LINES.vertex(view, (float) (from.x - eye.x), (float) (from.y - eye.y), (float) (from.z - eye.z)).color(argb).next();
         LINES.vertex(view, (float) (to.x - eye.x), (float) (to.y - eye.y), (float) (to.z - eye.z)).color(argb).next();
@@ -509,7 +482,7 @@ final class Painter implements AutoCloseable {
             if (w != 1) {
                 for (int[] e : InsetBox.EDGES) {
                     double[] from = InsetBox.corner(b, e[0]), to = InsetBox.corner(b, e[1]);
-                    thin(new Vec3d(from[0] - eye.x, from[1] - eye.y, from[2] - eye.z), new Vec3d(to[0] - eye.x, to[1] - eye.y, to[2] - eye.z), edge, w, true);
+                    thin(from[0] - eye.x, from[1] - eye.y, from[2] - eye.z, to[0] - eye.x, to[1] - eye.y, to[2] - eye.z, edge, w, true);
                 }
                 continue;
             }

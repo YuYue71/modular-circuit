@@ -53,6 +53,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         });
         tw.yuyue.modularcircuit.play.LocalServer.install();
         Features.register(manager, commands);
+        tw.yuyue.modularcircuit.gui.ClickGui.register(manager);
         tw.yuyue.modularcircuit.calculator.ContainerCalculator.registerPreview(manager);
         display.register(manager);
         manager.setScreenListener(() -> {
@@ -67,7 +68,7 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
                 tw.yuyue.modularcircuit.play.Routine.joined(client);
                 InputEventHandler.getKeybindManager().updateUsedKeys();
             }));
-        manager.setCommandKeys(commands::usesKey);
+        manager.setCommandKeys(commands::keys);
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (level instanceof ClientWorld local && manager.master())
                 SignalAnalysis.observeUse(local, hit.getBlockPos());

@@ -374,17 +374,18 @@ final class CommandSuggestions {
         var m = ctx.getMatrices();
         m.push();
         m.translate(0, 0, 400);
-        ctx.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF3A4150);
-        ctx.fill(x, y, x + w, y + h, 0xF20B0E14);
+        ctx.fill(x, y, x + w, y + h, tw.yuyue.modularcircuit.gui.theme.Theme.alpha(tw.yuyue.modularcircuit.gui.theme.Theme.PANEL, 0xF2));
+        tw.yuyue.modularcircuit.gui.theme.Theme.frame(ctx, x - 1, y - 1, w + 2, h + 2, tw.yuyue.modularcircuit.gui.theme.Theme.EDGE);
         for (int i = 0; i < rows; i++) {
             int n = first + i;
             boolean on = n == selected;
-            if (on) ctx.fill(x, y + 1 + i * 10, x + w, y + 11 + i * 10, 0x40FFD25C);
-            ctx.drawText(font, font.trimToWidth(list.get(n).getText(), w - 5), x + 3, y + 2 + i * 10, on ? 0xFFFFD25C : 0xFFC8D2DC, false);
+            // Vanilla's chat suggestions: the chosen one yellow, the rest grey.
+            if (on) ctx.fill(x, y + 1 + i * 10, x + w, y + 11 + i * 10, 0x30FFFFFF);
+            ctx.drawText(font, font.trimToWidth(list.get(n).getText(), w - 5), x + 3, y + 2 + i * 10, on ? 0xFFFFFF55 : 0xFFAAAAAA, true);
         }
         if (list.size() > rows) {
             int bar = Math.max(4, h * rows / list.size()), top = y + (h - bar) * first / (list.size() - rows);
-            ctx.fill(x + w - 2, top, x + w, top + bar, 0xFF7D8796);
+            ctx.fill(x + w - 2, top, x + w, top + bar, tw.yuyue.modularcircuit.gui.theme.Theme.MUTED);
         }
         m.pop();
     }

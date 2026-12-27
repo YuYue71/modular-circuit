@@ -78,7 +78,7 @@ public class PriorityCalculatorScreen extends Screen implements tw.yuyue.modular
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context,mouseX,mouseY,delta);
         context.drawCenteredTextWithShadow(textRenderer,title,width/2,12,0xFFFFFF);
-        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(status.getString(),width-32),16,66,0xFFE08A);
+        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(status.getString(),width-32),16,66,0xFFFF55);
         int x=16, rowH=12, outerGap=10;
         listLeft=x;
         int listWidth=Math.max(96,Math.min(290,(width-52)*36/100));
@@ -90,18 +90,18 @@ public class PriorityCalculatorScreen extends Screen implements tw.yuyue.modular
 
         scroll=Math.min(scroll,Math.max(0,rows.size()-visibleRows));
         context.drawTextWithShadow(textRenderer,tr("list"),listLeft,listTop-12,0xFFFFFF);
-        context.fill(listLeft-2,listTop-2,listRight,listBottom,0x9007080D);
+        context.fill(listLeft-2,listTop-2,listRight,listBottom,tw.yuyue.modularcircuit.gui.theme.Theme.lift(0x9007080D));
         for(int i=scroll;i<Math.min(rows.size(),scroll+visibleRows);i++) {
             int y=listTop+(i-scroll)*rowH;
-            if(i==selected) context.fill(listLeft-1,y-1,listRight-1,y+rowH,0xFF293139);
+            if(i==selected) context.fill(listLeft-1,y-1,listRight-1,y+rowH,tw.yuyue.modularcircuit.gui.theme.Theme.lift(0xFF2C303B));
             String line=textRenderer.trimToWidth((i+1)+". "+formatRow(rows.get(i)),listWidth-8);
-            context.drawText(textRenderer,line,listLeft+3,y,0xFFFFFF,false);
+            context.drawTextWithShadow(textRenderer,line,listLeft+3,y,0xFFFFFF);
         }
 
         String selectionLabel=rows.isEmpty()?"": " " + (selected+1) + "/" + rows.size();
         context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr("order").getString()+selectionLabel,Math.max(0,visualRight-visualLeft)),visualLeft,listTop-12,0xFFFFFF);
-        context.fill(visualLeft-2,visualTop-2,visualRight,visualBottom,0x9007080D);
-        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr(reverse ? "guide_reverse" : "guide").getString(),visualRight-visualLeft-8),visualLeft+4,visualTop+3,0xFFCE78);
+        context.fill(visualLeft-2,visualTop-2,visualRight,visualBottom,tw.yuyue.modularcircuit.gui.theme.Theme.lift(0x9007080D));
+        context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(tr(reverse ? "guide_reverse" : "guide").getString(),visualRight-visualLeft-8),visualLeft+4,visualTop+3,0x9CA2AF);
 
         if(selected>=0 && selected<rows.size()) {
             List<String> row=rows.get(selected);
@@ -121,30 +121,33 @@ public class PriorityCalculatorScreen extends Screen implements tw.yuyue.modular
                 int cardY=firstCardY+(i-visualScroll)*itemStep;
                 int cardWidth=cardRight-cardX;
                 if(cardWidth<=0 || cardY+cardHeight>visualBottom-3) break;
-                int cardColor=index==0?0xDD3A4E38:0xCC263746;
-                int borderColor=index==0?0xFFFFD36A:0xFF6F9AB5;
+                // 2.2 plain theme: grey cards raised by the interface brightness; only the first place keeps a colour, vanilla yellow.
+                int cardColor=tw.yuyue.modularcircuit.gui.theme.Theme.lift(index==0?0xDD23262F:0xCC1B1E27);
+                int borderColor=index==0?0xFFFFFF55:tw.yuyue.modularcircuit.gui.theme.Theme.EDGE_HOVER;
                 context.fill(cardX,cardY,cardRight,cardY+cardHeight,cardColor);
-                context.drawBorder(cardX,cardY,cardWidth,cardHeight,borderColor);
+                // The first place keeps its yellow; the other card frames flow in rainbow mode like the rest.
+                if(index==0) context.drawBorder(cardX,cardY,cardWidth,cardHeight,borderColor);
+                else tw.yuyue.modularcircuit.gui.theme.Theme.frame(context,cardX,cardY,cardWidth,cardHeight,borderColor);
 
                 int badgeLeft=cardX+5, badgeTop=cardY+5;
-                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,index==0?0xFFE2C28A:0xFF31404C);
+                context.fill(badgeLeft,badgeTop,badgeLeft+30,badgeTop+30,tw.yuyue.modularcircuit.gui.theme.Theme.lift(index==0?0xFF3A3D46:0xFF2A2D36));
                 context.drawCenteredTextWithShadow(textRenderer,Integer.toString(index+1),badgeLeft+15,badgeTop+11,0xFFFFFF);
 
                 int textX=badgeLeft+38, textWidth=Math.max(0,cardRight-textX-6);
                 String rankText=(index==0 ? tr("first") : tr("rank",index+1)).getString();
-                context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(rankText,textWidth),textX,cardY+4,index==0?0xFFFFD36A:0xFFEAF4FA);
+                context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(rankText,textWidth),textX,cardY+4,index==0?0xFFFFFF55:0xFFE6E8EE);
                 var component=ComponentRegistry.find(symbol);
                 String detail=component==null?tr("custom").getString():Text.translatable(component.displayName()).getString()+"  /  "+component.delayTicks()+" RT";
-                context.drawText(textRenderer,textRenderer.trimToWidth(symbol+" / "+detail,textWidth),textX,cardY+18,0xD6E5ED,false);
+                context.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(symbol+" / "+detail,textWidth),textX,cardY+18,0x9CA2AF);
 
                 if(i<row.size()-1 && i<visualScroll+visibleCards-1) {
-                    context.drawCenteredTextWithShadow(textRenderer,reverse ? "↑" : "↓",cardX+20,cardY+cardHeight+1,0xFFCE78);
+                    context.drawCenteredTextWithShadow(textRenderer,reverse ? "↑" : "↓",cardX+20,cardY+cardHeight+1,0x9CA2AF);
                 }
             }
             context.disableScissor();
             if(maxVisualScroll>0) {
                 String range=""+(visualScroll+1)+"-"+Math.min(row.size(),visualScroll+visibleCards)+" / "+row.size();
-                context.drawTextWithShadow(textRenderer,range,visualRight-textRenderer.getWidth(range)-5,visualBottom-11,0xFFCE78);
+                context.drawTextWithShadow(textRenderer,range,visualRight-textRenderer.getWidth(range)-5,visualBottom-11,0x9CA2AF);
             }
         } else {
             context.drawTextWithShadow(textRenderer,tr("none"),visualLeft+8,visualTop+28,Formatting.GRAY.getColorValue());

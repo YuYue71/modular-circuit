@@ -177,7 +177,8 @@ public final class Movement {
      * through ticks without a glide) and reports the ground for the packet before it (Safety.crash): the server ends the
      * glide first and deals no damage; (2) deploys again at the end of the tick, after the move packet, when the client
      * sees no glide and is in the air: one on-ground-false packet so the server's own landing flag is gone, then
-     * checkFallFlying and START_FALL_FLYING (Hover.redeploy, never while the glide runs); (3) while the server's fall count
+     * checkFallFlying and START_FALL_FLYING (Hover.redeploy, never while the glide runs; 2.1.1: not while the estimate
+     * says the restarted glide would crash in its first ticks, Glide.crashOnRestart, for at most 40 ticks); (3) while the server's fall count
      * is unknown or high (a teleport, a fall before the deploy) and the player does not steer down, lifts the player for
      * one tick so the count is cleared and the landing reports that follow apply nothing (Safety.settleCount). Safety
      * holds its fall guard for the whole session.
@@ -224,6 +225,9 @@ public final class Movement {
         private boolean steering;
         /** Player age of the last deploy request, so a refused one is not repeated every tick. */
         private int deployedAt;
+        /** 2.1.1: ticks a due re-deploy has waited because the restarted glide would crash (Glide.crashOnRestart). */
+        private int held;
+        private static final int HOLD_TICKS = 40;
         /**
          * Whether this session runs without the server's glide: the integrated server allows flight, so it never kicks for
          * floating (ServerPlayNetworkHandler: floating needs isFlightEnabled false) and the glide could only crash the player.
@@ -365,7 +369,14 @@ public final class Movement {
             // The guard's landing reports should rest on the packet bound, not on the estimate's glide cap.
             Safety.settleCount(steering && player.input.sneaking && !player.input.jumping);
             Safety.guardCrash(player);
-            if (Hover.redeploy(true, player.isFallFlying(), player.isOnGround(), player.age - deployedAt)) deploy(player);
+            if (!Hover.redeploy(true, player.isFallFlying(), player.isOnGround(), player.age - deployedAt)) { held = 0; return; }
+            // 2.1.1: the server's velocity may still carry it into a wall it did not reach in its air ticks; a glide
+            // started now would crash on its first tick, which no guard can answer. Wait while the estimate says so (the
+            // air ticks decay it, and a move that reaches the wall clears it), at most HOLD_TICKS, well under the 80 a
+            // server allows a floating player.
+            if (Glide.crashOnRestart(player) && held < HOLD_TICKS) { held++; return; }
+            held = 0;
+            deploy(player);
         }
 
         /**
@@ -375,8 +386,11 @@ public final class Movement {
         private void deploy(ClientPlayerEntity player) {
             deployedAt = player.age;
             player.networkHandler.sendPacket(new PlayerMoveC2SPacket.OnGroundOnly(false));
-            if (player.checkFallFlying())
+            if (player.checkFallFlying()) {
                 player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));
+                // The server's next tick is a glide tick again; this tick's estimate advance assumed an air tick.
+                Glide.redeployed(player);
+            }
         }
 
         private Hover.State hoverState(ClientPlayerEntity player) {

@@ -18,7 +18,8 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
 
 ### 功能
 
-- **功能管理**. 暗色毛玻璃介面, 分為紅石, 顯示, 功能, 移動, 戰鬥與通用六個分頁, 每頁是一份簡潔清單. 點功能列展開說明, 快捷鍵與設定, 外觀與進階設定預設收合. 直接打字即可搜尋全部分頁, 可拖曳右側捲軸. 在設定上按右鍵可單項重設, 滑鼠停留顯示範圍與預設值.
+- **功能管理**. 暗色毛玻璃介面, 分為紅石, 顯示, 功能, 移動, 戰鬥與通用六個分頁, 每頁是一份簡潔清單. 點功能列展開說明, 快捷鍵與設定, 外觀與進階設定預設收合. 直接打字即可搜尋全部分頁, 可拖曳右側捲軸. 在設定上按右鍵可單項重設, 滑鼠停留顯示範圍與預設值. 通用分頁最下方的介面區可調背景亮度, 強調色與彩虹強調色.
+- **快捷面板**. 最多 6 個小面板, 只放你釘選的功能, 方便邊操作角色邊開關. 在設定畫面的功能列點圖釘, 選擇放進哪個面板 (每個最多 20 個功能), 再綁定 **游標顯示** 鍵: 按住時所有面板與滑鼠游標一起出現, 仍可移動, 視角暫停轉動, 放開全部一起消失. 左鍵開關功能或開啟工具, 右鍵展開常用設定 (開關, 滑桿, 選項與顏色), **詳細** 開啟完整設定. 拖曳列可排序或移到另一個面板, 拖曳標題可移動該面板, 點標題可收合. 面板名稱在 **快捷面板** 設定的 **面板名稱** 區自訂. 打開 **快捷面板** 可讓面板常駐畫面. 兩個快捷鍵預設都不綁定.
 - **紅石**. 訊號路徑追蹤, 計劃刻優先級, 活塞推動預覽, 資訊疊加控制 (訊號強度, 充能狀態, 準連接偵測 (QC), 比較器讀值, 元件延遲), 訊號邊緣通知, 事件時間軸與紅石示波器. 另有優先級排列產生器, 進制與位元計算器, 時脈頻率計算器, 容器訊號計算器, 訊號編碼與多工, 比較器鏈模擬與邏輯化簡器.
   - 元件延遲顯示標稱 GT 與 RT, 脈寬和冷卻另有標記.
   - 訊號強度可切換進位制. I 表示輸入, O 表示輸出, C 表示比較器可讀值. 例如 `~I 12` 是推估輸入 12. `~` 表示推估, `?` 表示客戶端資料不足.
@@ -60,8 +61,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 | 預設操作 | 用途 |
 | --- | --- |
 | `Y + C` | 按住 Y 再按 C, 開啟管理清單 |
-| `Y + X` | 暫停或恢復功能, 保留個別設定 |
-| `P` | 開啟優先級排列產生器 |
+| `Y` | 單按 Y 再放開, 暫停或恢復功能, 保留個別設定 |
 | `/modularcircuit` | 使用客戶端指令開啟清單, 適合快捷鍵衝突時使用 |
 
 點功能列可展開說明, 快捷鍵與設定, 底部的 **說明** 可看完整介紹與用法. 點選快捷鍵欄位, 按下組合鍵後放開即可儲存. 錄製時按 `Backspace` 清除, 按 `Esc` 取消. 右鍵設定項可單項重設. 自動化的時間設定一律以毫秒計, 可輸入 `250`, `250ms`, `2gt`, `1rt` 或 `0.5s`, 舊版以刻或秒儲存的設定會自動換算. 按住移動等遊戲按鍵時, 快捷鍵也會觸發. 右上角的重設圖示只重設目前分頁已修改的功能, 重設前會再次確認. 毛玻璃背景可在 **通用** 分頁最下方關閉, 搭配光影顯示異常時使用.
@@ -230,7 +230,8 @@ The project is actively maintained. Plans include tools for analog circuits, dig
 
 ### Features
 
-- **Feature manager**. A dark glass screen with six tabs: Redstone, Display, Features, Movement, Combat and General, each a short flat list. Click a row to open its description, key and settings; Appearance and Advanced settings stay folded. Type anywhere to search all tabs, or drag the scrollbar. Right-click a setting to reset it; hover for its range and default.
+- **Feature manager**. A dark glass screen with six tabs: Redstone, Display, Features, Movement, Combat and General, each a short flat list. Click a row to open its description, key and settings; Appearance and Advanced settings stay folded. Type anywhere to search all tabs, or drag the scrollbar. Right-click a setting to reset it; hover for its range and default. The Interface section at the end of the General tab sets the background brightness, the accent color and a rainbow accent.
+- **Quick panels**. Up to 6 small panels with only the features you pin, for switching them while you play. Pin a feature with the pin icon on its row in the settings screen and choose its panel (up to 20 features each), then bind **Show with cursor**: while you hold it, every panel and the mouse cursor appear, you keep moving and the camera waits; release to hide them all. Left click switches a feature or opens its tool, right click shows its common settings (switches, sliders, choices and colors) and **Details** opens the full settings. Drag a row to reorder it or into another panel, drag a title to move that panel, click it to fold. Name the panels under **Panel names** in the **Quick panel** settings. Turn on **Quick panel** to keep the panels on screen. Neither key is bound by default.
 - **Redstone**. Signal path tracer, scheduled tick priority, piston preview, overlay controls (signal strength, power state, quasi-connectivity, comparator readout, component delay), signal edge alerts, event timeline and redstone scope. It also holds priority permutations, the base & bitwise calculator, clock frequency calculator, container signal calculator, signal encoder & multiplexer, comparator chain simulator and logic minimizer.
   - Component delay shows nominal GT and RT, with pulse widths and cooldowns labeled separately.
   - Signal strength supports multiple number bases. I indicates input, O output and C comparator readings. For example, `~I 12` means an estimated input of 12. `~` marks estimates and `?` marks missing client data.
@@ -273,8 +274,7 @@ Release tags identify the Minecraft version. Each page may contain several mod b
 | Default input | Action |
 | --- | --- |
 | `Y + C` | Hold Y and tap C to open the feature manager |
-| `Y + X` | Suspend or resume tools while keeping preferences |
-| `P` | Open the redstone priority calculator |
+| `Y` | Tap Y alone to suspend or resume tools while keeping preferences |
 | `/modularcircuit` | Open the menu even if the keyboard shortcut conflicts |
 
 Click a feature row to open its description, key and settings; **Help** at the bottom of the block shows the full overview and instructions. Click a binding, press the new combination and release to save. During recording, `Backspace` clears the binding and `Esc` cancels. Right-click a setting to reset it. Every automation timing is in milliseconds; type `250`, `250ms`, `2gt`, `1rt` or `0.5s`, and old tick or second settings convert automatically. Shortcuts also fire while movement and other game keys are held. The reset icon at the top right only resets modified features on the current tab, after a confirmation. Turn off the frosted background at the bottom of the **General** tab, for example when a shader pack draws it wrong.

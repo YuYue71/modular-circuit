@@ -172,6 +172,9 @@ public final class Safety {
     /** Whether the last packet told the server the player stood on the ground while airborne. */
     public static boolean spoofed() { return spoofed; }
 
+    /** onGround flag of the last movement packet, which the server's next tick runs with (Glide reads its air drag from it). */
+    static boolean sentGround() { return sentGround; }
+
     /** Whether the server may have gathered more than the guard allows, so a glide left here needs a lift. */
     static boolean unsettled() { return fallen > LIMIT; }
 
@@ -227,6 +230,7 @@ public final class Safety {
             crashAge = player.age;
             spoofed = true;
             fallen = 0;
+            Glide.stopped();
             armResume();
         }
         boolean cleared = serverClears(player);
@@ -367,6 +371,8 @@ public final class Safety {
     private static void report(ClientPlayerEntity player) {
         crashAge = player.age;
         player.networkHandler.sendPacket(new PlayerMoveC2SPacket.OnGroundOnly(true));
+        // The server ends its glide on its next tick: the estimate follows its air physics from now on (Glide.stopped).
+        Glide.stopped();
         // The server now counts the player as landed, as after ground()'s own report; GlideStartMixin reads spoofed, so a
         // jump that deploys the elytra again first tells the server the player is airborne.
         spoofed = true;

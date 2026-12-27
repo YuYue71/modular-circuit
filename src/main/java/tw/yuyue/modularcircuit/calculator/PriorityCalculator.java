@@ -11,7 +11,8 @@ public final class PriorityCalculator implements ScreenProvider {
 
     public String id() { return "priority_calculator"; }
     public String category() { return "tools"; }
-    public String defaultKey() { return "P"; }
+    /** 2.2: unbound by default, P is common in other mods. Saved settings keep their key. */
+    public String defaultKey() { return ""; }
     public List<Setting<?>> settings() { return List.of(initialInput, displayOrder); }
 
     public Screen createScreen(Screen parent) {

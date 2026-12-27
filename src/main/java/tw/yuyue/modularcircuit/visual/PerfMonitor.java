@@ -52,6 +52,6 @@ public final class PerfMonitor implements ToggleFeature, HudRenderer {
         for (String l : lines) w = Math.max(w, font.getWidth(l));
         int x = side.get().equals("top_right") ? ctx.getScaledWindowWidth() - w - 8 : 4, y = 4;
         ctx.fill(x - 3, y - 2, x + w + 3, y + lines.size() * 10, 0xA0050609);
-        for (int i = 0; i < lines.size(); i++) ctx.drawText(font, lines.get(i), x, y + i * 10, i == 0 ? 0xE2C28A : 0xE6EBEF, false);
+        for (int i = 0; i < lines.size(); i++) ctx.drawText(font, lines.get(i), x, y + i * 10, i == 0 ? 0xFFFF55 : 0xE6E8EE, true);
     }
 }

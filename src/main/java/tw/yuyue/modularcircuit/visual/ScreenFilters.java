@@ -4,6 +4,7 @@ import java.util.*;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.ClientBossBar;
+import net.minecraft.client.render.RenderLayer;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.text.Text;
@@ -12,7 +13,10 @@ import net.minecraft.util.Identifier;
 import tw.yuyue.modularcircuit.api.*;
 import static tw.yuyue.modularcircuit.api.Setting.*;
 
-/** 1.4.1 local brightness, render filters, boss bar stacking and name protection. Display only. */
+/**
+ * 1.4.1 local brightness, render filters, boss bar stacking and name protection. Display only.
+ * The gamma override's white wash is drawn by HudFilterMixin, between the vignette and the hotbar.
+ */
 public final class ScreenFilters {
     private ScreenFilters() {}
     static Fullbright bright;
@@ -32,12 +36,40 @@ public final class ScreenFilters {
     }
 
     static final class Fullbright extends Screen {
-        // Percent on the vanilla brightness scale: 100% is the "Bright" slider end. Past a few thousand the picture stops changing.
-        final Setting<Integer> level = integer("gamma", 1600, 100, 100000);
+        // Percent on the vanilla brightness scale: 100% is the "Bright" slider end. Past WASH_FROM the world washes out to white.
+        final Setting<Integer> level = integer("gamma", 1600, 100, WASH_TO);
         public String id() { return "fullbright"; }
         public List<Setting<?>> settings() { return List.of(level); }
         public void onEnable() { bright = this; }
         public void onDisable() { if (bright == this) bright = null; }
+    }
+
+    // Where the lightmap stops changing (1.20.4 LightmapTextureManager.update): its darkest entry, no sky or block light,
+    // is 0.03 before gamma, and gamma lerps it towards easeOutQuart(0.03) = 0.1147, so every entry reaches 1 at a gamma
+    // of about 11.5 (1146%), or about 16.2 (1620%) while a boss darkens the sky. Under the Darkness effect the darkest
+    // entries are 0 and no gamma lifts them. Past WASH_FROM the extra does nothing, so as a joke the world fades to white.
+    static final int WASH_FROM = 2000, WASH_TO = 100000;
+
+    /**
+     * The white wash alpha, 0-255, for a gamma percent: 0 up to WASH_FROM, 255 at WASH_TO, on a log scale between, so
+     * each step whitens less the higher it goes: half white at about 14000%, 83% at 51000%.
+     */
+    public static int washAlpha(int level) {
+        if (level <= WASH_FROM) return 0;
+        double t = Math.log((double) level / WASH_FROM) / Math.log((double) WASH_TO / WASH_FROM);
+        return (int) Math.min(255, Math.round(255 * t));
+    }
+
+    /**
+     * Washes the world view white while the override is past WASH_FROM. Called by HudFilterMixin before the hotbar,
+     * so the hotbar, the HUD and every screen stay readable and the value can always be turned back down.
+     * Not drawn while F1 hides the HUD: vanilla skips the whole in-game HUD then.
+     */
+    public static void wash(DrawContext ctx) {
+        var f = bright;
+        int a = f == null ? 0 : washAlpha(f.level.get());
+        // The overlay layer writes no depth: the plain GUI layer would, and the hotbar, drawn behind it at z -90, would vanish.
+        if (a > 0) ctx.fill(RenderLayer.getGuiOverlay(), 0, 0, ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight(), a << 24 | 0xFFFFFF);
     }
 
     /** Gamma for the lightmap only. The world light data that light overlays read is unchanged. */

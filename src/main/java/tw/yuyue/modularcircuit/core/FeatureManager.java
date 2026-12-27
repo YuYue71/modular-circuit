@@ -1,5 +1,6 @@
 package tw.yuyue.modularcircuit.core;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -8,34 +9,58 @@ import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import tw.yuyue.modularcircuit.api.*;
 
 /** All mutations and callbacks run on the client thread. */
 public final class FeatureManager implements FeatureRegistrar {
     public static final String DEFAULT_MENU = "Y,C";
-    public static final String DEFAULT_MASTER = "Y,X";
+    /** 2.2: a single key. Y + C still opens the menu: Shortcut lets Y act on release when Y + C was not pressed. */
+    public static final String DEFAULT_MASTER = "Y";
     private Runnable screenOpened = () -> {};
     public void setScreenListener(Runnable listener) { screenOpened = Objects.requireNonNull(listener); }
     private final ConfigStore store;
     private final Map<String, Feature> registry = new LinkedHashMap<>();
     private final Map<String, String> keys = new HashMap<>();
     private final Map<String, String> modes = new HashMap<>();
-    private Predicate<String> commandKey = key -> false;
+    /** Enabled command macro keys, read live from CommandKeys. */
+    private Supplier<List<String>> commandKeys = List::of;
     private int inputEpoch;
     public int inputEpoch() { return inputEpoch; }
     public void invalidateInput() { inputEpoch++; releaseAll(); }
-    public void setCommandKeys(Predicate<String> check) { commandKey = check; }
-    public boolean usedByCommand(String key) { return !key.isBlank() && commandKey.test(key); }
+    public void setCommandKeys(Supplier<List<String>> keys) { commandKeys = Objects.requireNonNull(keys); }
+    public boolean usedByCommand(String key) {
+        return !key.isBlank() && commandKeys.get().stream().anyMatch(other -> sameKeys(key, other));
+    }
+
+    private static Set<String> keySet(String key) {
+        return new HashSet<>(Arrays.asList(key.toUpperCase(Locale.ROOT).split(",")));
+    }
 
     public static boolean sameKeys(String a, String b) {
         if (a.isBlank() || b.isBlank()) return false;
-        return new HashSet<>(Arrays.asList(a.toUpperCase(Locale.ROOT).split(",")))
-                .equals(new HashSet<>(Arrays.asList(b.toUpperCase(Locale.ROOT).split(","))));
+        return keySet(a).equals(keySet(b));
     }
 
     public boolean conflict(Feature except, String key) {
         return sameKeys(menuKey,key) || sameKeys(masterKey,key) || usedByCommand(key)
                 || registry.values().stream().anyMatch(other -> other != except && sameKeys(key(other),key));
+    }
+
+    /**
+     * Whether another configured shortcut holds every key of this one and more, as Y + C does for Y. Order is
+     * ignored, so a few unreachable chords also count; they only delay this key to its release.
+     */
+    public boolean extended(String key) {
+        if (key.isBlank()) return false;
+        Set<String> own = keySet(key);
+        Predicate<String> longer = other -> {
+            if (other.isBlank()) return false;
+            Set<String> keys = keySet(other);
+            return keys.size() > own.size() && keys.containsAll(own);
+        };
+        return longer.test(menuKey) || longer.test(masterKey) || commandKeys.get().stream().anyMatch(longer)
+                || registry.values().stream().anyMatch(f -> longer.test(key(f)));
     }
 
     public String mode(Feature f) { return modes.get(f.id()); }
@@ -88,10 +113,114 @@ public final class FeatureManager implements FeatureRegistrar {
         if (f instanceof ToggleFeature t && t.defaultEnabled()) enabled.add(f.id());
     }
 
+    // ---- quick panels (2.2): up to PANELS panels of pinned features, each with its own place and fold -------------
+    /** Number of quick panels and the most features one panel holds (user decisions, 2.2). */
+    public static final int PANELS = 6, PANEL_SIZE = 20;
+    private final List<List<String>> pins = new ArrayList<>();
+    private final int[] panelX = new int[PANELS], panelY = new int[PANELS];
+    private final boolean[] panelCollapsed = new boolean[PANELS];
+    {
+        for (int i = 0; i < PANELS; i++) pins.add(new ArrayList<>());
+        Arrays.fill(panelX, -1);
+        Arrays.fill(panelY, -1);
+    }
+
+    /**
+     * Pinned feature ids of one panel in order, stored in general.quickPanels. An id is in one panel at most. Ids of
+     * features not registered now (a removed feature, a third-party one not loaded) stay in the list so they come
+     * back with it, but are never shown and do not count toward PANEL_SIZE.
+     */
+    public List<String> pins(int panel) { return Collections.unmodifiableList(pins.get(panel)); }
+    /** The panel holding this feature, or -1. */
+    public int panelOf(Feature f) {
+        for (int i = 0; i < PANELS; i++) if (pins.get(i).contains(f.id())) return i;
+        return -1;
+    }
+    public boolean pinned(Feature f) { return panelOf(f) >= 0; }
+    /** Registered, pinnable features in a panel: what it shows and what PANEL_SIZE limits. */
+    public int pinCount(int panel) {
+        int n = 0;
+        for (String id : pins.get(panel)) { Feature f = registry.get(id); if (f != null && pinnable(f)) n++; }
+        return n;
+    }
+    /**
+     * Pins a feature at the end of a panel, moving it out of another panel, or unpins it with panel -1. Refused for
+     * a feature that cannot be pinned and for a full panel.
+     */
+    public void setPinned(Feature f, int panel) {
+        int now = panelOf(f);
+        if (panel == now || panel >= PANELS) return;
+        if (panel >= 0 && (!pinnable(f) || pinCount(panel) >= PANEL_SIZE)) return;
+        if (now >= 0) pins.get(now).remove(f.id());
+        if (panel >= 0) pins.get(panel).add(f.id());
+        changed();
+    }
+    /** Hold features need a held key, and the quick panel (and its cursor key) cannot sit on itself. */
+    public static boolean pinnable(Feature f) { return !(f instanceof HoldFeature) && !f.id().startsWith("quick_panel"); }
+    /** Moves a pinned id to index (clamped) in a panel, also from another panel unless that one is full. */
+    public void movePin(String id, int panel, int index) {
+        int from = -1;
+        for (int i = 0; i < PANELS; i++) if (pins.get(i).contains(id)) from = i;
+        if (from < 0 || panel < 0 || panel >= PANELS) return;
+        Feature f = registry.get(id);
+        if (from != panel && f != null && pinCount(panel) >= PANEL_SIZE) return;
+        pins.get(from).remove(id);
+        var list = pins.get(panel);
+        list.add(Math.max(0, Math.min(index, list.size())), id);
+        changed();
+    }
+    /** A panel's top left corner in GUI pixels, or -1 for its default place. */
+    public int panelX(int panel) { return panelX[panel]; }
+    public int panelY(int panel) { return panelY[panel]; }
+    public boolean panelCollapsed(int panel) { return panelCollapsed[panel]; }
+    public void setPanel(int panel, int x, int y, boolean collapsed) {
+        if (x == panelX[panel] && y == panelY[panel] && collapsed == panelCollapsed[panel]) return;
+        panelX[panel] = x; panelY[panel] = y; panelCollapsed[panel] = collapsed;
+        changed();
+    }
+
+    /** Reads one panel's ids, skipping malformed ones and ids already in an earlier panel. */
+    private void readPins(JsonElement list, int panel) {
+        if (!(list instanceof JsonArray array)) return;
+        for (JsonElement e : array) {
+            if (!(e instanceof JsonPrimitive id) || !id.isString() || !id.getAsString().matches("[a-z0-9_]+")) continue;
+            String value = id.getAsString();
+            boolean taken = false;
+            for (var other : pins) taken |= other.contains(value);
+            if (!taken) pins.get(panel).add(value);
+        }
+    }
+
+    private void readPanel(JsonObject panel, int index) {
+        Double px = number(panel, "x"), py = number(panel, "y");
+        panelX[index] = px == null ? -1 : px.intValue();
+        panelY[index] = py == null ? -1 : py.intValue();
+        panelCollapsed[index] = bool(panel, "collapsed", false);
+    }
+
     private boolean uiBlur = true;
     /** Frosted backdrop of the settings screens, stored in general.uiBlur. */
     public boolean uiBlur() { return uiBlur; }
     public void setUiBlur(boolean on) { uiBlur = on; changed(); }
+
+    /** Default interface brightness: dark grey. 0 is the near-black of the first 2.2 restyle, which hid in caves. */
+    public static final int UI_BRIGHTNESS = 50;
+    /**
+     * Interface look (2.2), stored in general.uiBrightness, uiAccent and uiRainbow. Kept as settings so the settings
+     * screen shows them with the shared rows; Theme reads them once a frame, so a change shows at once.
+     */
+    private final Setting<Integer> uiBrightness = Setting.integer("brightness", UI_BRIGHTNESS, 0, 100);
+    private final Setting<String> uiAccent = Setting.color("accent", "#E6E8EE");
+    private final Setting<Boolean> uiRainbow = Setting.bool("rainbow", false);
+    public List<Setting<?>> uiSettings() { return List.of(uiBrightness, uiAccent, uiRainbow); }
+    public int uiBrightness() { return uiBrightness.get(); }
+    public String uiAccent() { return uiAccent.get(); }
+    public boolean uiRainbow() { return uiRainbow.get(); }
+
+    /** Reads one interface setting, keeping its default when the stored value is missing or invalid. */
+    private static void read(JsonObject obj, String key, Setting<?> setting) {
+        if (obj.get(key) instanceof JsonPrimitive p) setting.parse(p.getAsString());
+    }
 
     public void setMenuKey(String key) { menuKey = key; changed(); }
     public void setMasterKey(String key) { masterKey = key; changed(); }
@@ -345,6 +474,20 @@ public final class FeatureManager implements FeatureRegistrar {
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         uiBlur = bool(general, "uiBlur", true);
+        read(general, "uiBrightness", uiBrightness);
+        read(general, "uiAccent", uiAccent);
+        read(general, "uiRainbow", uiRainbow);
+        if (general.get("quickPanels") instanceof JsonArray panels) {
+            for (int i = 0; i < PANELS && i < panels.size(); i++) {
+                if (!(panels.get(i) instanceof JsonObject panel)) continue;
+                readPins(panel.get("pins"), i);
+                readPanel(panel, i);
+            }
+        } else {
+            // Builds of 2.2 before multiple panels kept one list in general.pins and its place in general.quickPanel.
+            readPins(general.get("pins"), 0);
+            readPanel(child(general, "quickPanel"), 0);
+        }
         JsonObject entries = child(data, "features");
         if (registry.containsKey("visual_mode") && entries.get("visual_mode") instanceof JsonObject overlay) {
             var settings=child(overlay,"settings");
@@ -425,6 +568,23 @@ public final class FeatureManager implements FeatureRegistrar {
         general.addProperty("openMenu", menuKey);
         general.addProperty("masterKey", masterKey);
         general.addProperty("uiBlur", uiBlur);
+        general.addProperty("uiBrightness", uiBrightness.get());
+        general.addProperty("uiAccent", uiAccent.get());
+        general.addProperty("uiRainbow", uiRainbow.get());
+        general.remove("pins");
+        general.remove("quickPanel");
+        var panels = new JsonArray();
+        for (int i = 0; i < PANELS; i++) {
+            var panel = new JsonObject();
+            var list = new JsonArray();
+            for (String id : pins.get(i)) list.add(id);
+            panel.add("pins", list);
+            panel.addProperty("x", panelX[i]);
+            panel.addProperty("y", panelY[i]);
+            panel.addProperty("collapsed", panelCollapsed[i]);
+            panels.add(panel);
+        }
+        general.add("quickPanels", panels);
         JsonObject entries = child(next, "features");
         for (Feature f : registry.values()) {
             JsonObject entry = child(entries, f.id());

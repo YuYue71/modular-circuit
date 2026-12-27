@@ -52,7 +52,7 @@ final class SongSetupScreen extends Screen implements Themed {
     private int px, py, pw, ph, listX, listW, listTop, rows, tableX, tableW, scroll, tickCount;
     private final List<Ui.Node> nodes = new ArrayList<>();
     private final List<Ui.Cycler> cyclers = new ArrayList<>();
-    /** Build: the accented next step once the stage preview is on (render). */
+    /** Build: the filled (primary) next step once the stage preview is on (render). */
     private Ui.Button buildButton;
 
     SongSetupScreen(Screen parent, Notebot bot, String song) {
@@ -259,7 +259,7 @@ final class SongSetupScreen extends Screen implements Themed {
         List<Text> tip = null;
         if (error != null) {
             var lines = textRenderer.wrapLines(error, pw - 24);
-            for (int i = 0; i < lines.size(); i++) ctx.drawText(textRenderer, lines.get(i), listX, listTop + i * 10, Theme.DANGER, false);
+            for (int i = 0; i < lines.size(); i++) ctx.drawText(textRenderer, lines.get(i), listX, listTop + i * 10, Theme.DANGER, true);
         } else {
             tip = parts(ctx, mx, my);
             table(ctx);

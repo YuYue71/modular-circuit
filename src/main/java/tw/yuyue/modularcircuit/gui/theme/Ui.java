@@ -62,15 +62,17 @@ public final class Ui {
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             boolean hover = enabled && over(mx, my), sel = selected.getAsBoolean();
             switch (style) {
+                // The one filled button of a screen: the mark colour, brighter under the cursor, with flat text on it.
                 case PRIMARY -> {
-                    Theme.round(ctx, x, y, w, h, enabled ? (hover ? 0xFFEDD3A4 : Theme.ACCENT) : Theme.alpha(Theme.ACCENT, 0x60));
+                    if (enabled && Theme.flowing()) Theme.bar(ctx, x, y, x + w, y + h, hover ? 0xFF000000 : 0xD8000000);
+                    else Theme.box(ctx, x, y, w, h, enabled ? (hover ? Theme.brighter(Theme.MARK) : Theme.MARK) : Theme.alpha(Theme.MARK, 0x50));
                 }
-                case GHOST -> { if (hover || sel) Theme.round(ctx, x, y, w, h, sel ? Theme.SELECTED : Theme.HOVER); }
+                case GHOST -> { if (hover || sel) Theme.box(ctx, x, y, w, h, sel ? Theme.SELECTED : Theme.HOVER); }
                 case DANGER -> Theme.control(ctx, x, y, w, h, hover, enabled, false);
                 default -> Theme.control(ctx, x, y, w, h, hover, enabled, sel);
             }
-            int color = !enabled ? Theme.FAINT : style == Style.PRIMARY ? Theme.ON_ACCENT
-                    : style == Style.DANGER ? Theme.DANGER : sel ? Theme.ACCENT : hover ? Theme.TEXT : Theme.MUTED;
+            int color = !enabled ? Theme.FAINT : style == Style.PRIMARY ? Theme.ON_MARK
+                    : style == Style.DANGER ? Theme.DANGER : sel || hover ? Theme.TEXT : Theme.MUTED;
             if (style == Style.NORMAL && enabled && !sel && !hover) color = Theme.TEXT;
             Text text = label == null ? null : label.get();
             String shown = text == null ? "" : text.getString();
@@ -83,7 +85,8 @@ public final class Ui {
             if (icon != null) Theme.icon(ctx, icon, start, y + (h - 9) / 2, iconColor != null && enabled ? iconColor.getAsInt() : color);
             if (!shown.isEmpty()) {
                 if (text != null && text.getStyle().getColor() != null && enabled && style != Style.PRIMARY)
-                    ctx.drawText(Theme.font(), Text.literal(shown).setStyle(text.getStyle()), start + iconW + gap, y + (h - 8) / 2, color, false);
+                    ctx.drawText(Theme.font(), Text.literal(shown).setStyle(text.getStyle()), start + iconW + gap, y + (h - 8) / 2, color, true);
+                else if (style == Style.PRIMARY && enabled) Theme.flat(ctx, shown, start + iconW + gap, y + (h - 8) / 2, color);
                 else Theme.text(ctx, shown, start + iconW + gap, y + (h - 8) / 2, color);
             }
         }
@@ -96,21 +99,17 @@ public final class Ui {
         }
     }
 
-    /** On/off switch. */
+    /** On/off check box. */
     public static final class Switch extends Node {
         final BooleanSupplier get;
         final Runnable toggle;
         public Switch(BooleanSupplier get, Runnable toggle) { this.get = get; this.toggle = toggle; w = 18; h = 10; }
-        /** Track is 18x10 and centered in the node, so a taller hit area keeps the same look. */
+        /**
+         * A 10 x 10 box at the right of the node and centered in its height, so it lines up with the right edge of
+         * the other controls; the node keeps its wider hit area (18 px since the 1.6 switch).
+         */
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
-            boolean on = get.getAsBoolean(), hover = enabled && over(mx, my);
-            int tx = x + (w - 18) / 2, ty = y + (h - 10) / 2;
-            int track = !enabled ? Theme.alpha(Theme.RAISED, 0x80) : on ? Theme.alpha(Theme.ACCENT, hover ? 0xFF : 0xD0) : hover ? 0xFF2C303B : 0xFF1F222B;
-            Theme.round(ctx, tx, ty, 18, 10, track);
-            // Off tracks get the control edge so they read as a switch on dark surfaces; on tracks are already accent.
-            if (!on || !enabled) Theme.outline(ctx, tx, ty, 18, 10, !enabled ? Theme.alpha(Theme.EDGE, 0x80) : hover ? Theme.EDGE_HOVER : Theme.EDGE);
-            int knob = on ? tx + 10 : tx + 2;
-            Theme.round(ctx, knob, ty + 2, 6, 6, !enabled ? Theme.FAINT : on ? Theme.ON_ACCENT : Theme.MUTED);
+            Theme.check(ctx, x + w - 10, y + (h - 10) / 2, get.getAsBoolean(), enabled && over(mx, my), enabled);
         }
         @Override public boolean click(double mx, double my, int button) {
             if (!enabled || button != 0 || !over(mx, my)) return false;
@@ -131,7 +130,7 @@ public final class Ui {
             Text text = label.get();
             String shown = Theme.fit(text.getString(), w - 10);
             if (text.getStyle().getColor() != null && enabled)
-                ctx.drawText(Theme.font(), Text.literal(shown).setStyle(text.getStyle()), x + (w - Theme.font().getWidth(shown)) / 2, y + (h - 8) / 2, color, false);
+                ctx.drawText(Theme.font(), Text.literal(shown).setStyle(text.getStyle()), x + (w - Theme.font().getWidth(shown)) / 2, y + (h - 8) / 2, color, true);
             else Theme.text(ctx, shown, x + (w - Theme.font().getWidth(shown)) / 2, y + (h - 8) / 2, color);
         }
         @Override public boolean click(double mx, double my, int button) {
@@ -176,9 +175,9 @@ public final class Ui {
             int cy = y + h / 2;
             double f = Math.max(0, Math.min(1, fraction(get.getAsDouble())));
             int knob = x + 3 + (int) Math.round(f * (w - 7));
-            ctx.fill(x, cy - 1, x + w, cy + 1, Theme.BORDER);
-            if (enabled) ctx.fill(x, cy - 1, Math.max(x + 1, knob), cy + 1, Theme.alpha(Theme.ACCENT, hover ? 0xFF : 0xB0));
-            Theme.round(ctx, knob - 2, cy - 4, 5, 8, !enabled ? Theme.FAINT : hover ? 0xFFF3E3C4 : Theme.TEXT);
+            ctx.fill(x, cy - 1, x + w, cy + 1, Theme.EDGE);
+            if (enabled) Theme.bar(ctx, x, cy - 1, Math.max(x + 1, knob), cy + 1, Theme.alpha(Theme.MARK, hover ? 0xFF : 0xB0));
+            Theme.box(ctx, knob - 2, cy - 4, 5, 8, !enabled ? Theme.FAINT : hover ? 0xFFFFFFFF : Theme.TEXT);
         }
         @Override public boolean click(double mx, double my, int button) {
             if (!enabled || button != 0 || !over(mx, my)) return false;
@@ -204,8 +203,8 @@ public final class Ui {
         public final TextFieldWidget widget;
         public Field(TextFieldWidget widget) { this.widget = widget; h = 12; }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
-            Theme.round(ctx, x, y, w, h, Theme.alpha(Theme.BG, 0xD0));
-            Theme.outline(ctx, x, y, w, h, widget.isFocused() ? Theme.alpha(Theme.ACCENT, 0xB0) : over(mx, my) ? Theme.EDGE_HOVER : Theme.EDGE);
+            Theme.box(ctx, x, y, w, h, Theme.alpha(Theme.BG, 0xD0));
+            Theme.frame(ctx, x, y, w, h, widget.isFocused() ? Theme.MARK : over(mx, my) ? Theme.EDGE_HOVER : Theme.EDGE);
             widget.setDrawsBackground(false);
             widget.setX(x + 4);
             widget.setY(y + (h - 8) / 2);
@@ -245,7 +244,7 @@ public final class Ui {
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             int rgb;
             try { rgb = Integer.parseInt(hex.get().substring(1, 7), 16); } catch (RuntimeException e) { rgb = 0; }
-            Theme.round(ctx, x + 2, y + 2, w - 4, h - 4, 0xFF000000 | rgb);
+            Theme.box(ctx, x + 2, y + 2, w - 4, h - 4, 0xFF000000 | rgb);
             Theme.outline(ctx, x + 2, y + 2, w - 4, h - 4, Theme.BORDER);
         }
     }

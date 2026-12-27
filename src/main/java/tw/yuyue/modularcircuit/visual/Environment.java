@@ -84,6 +84,10 @@ public final class Environment {
 
     record Spot(BlockPos pos, int block, int sky) {}
 
+    /** Light level texts 0 to 15, so drawing a level number builds no string each frame (2.2). */
+    private static final String[] LEVELS = new String[16];
+    static { for (int i = 0; i < 16; i++) LEVELS[i] = Integer.toString(i); }
+
     static final class Light extends Area<Spot> {
         private final Setting<Integer> range = integer("radius", 16, 4, 32);
         private final Setting<Boolean> numbers = bool("numbers", true), safe = bool("show_safe", true);
@@ -104,13 +108,13 @@ public final class Environment {
                 int rgb = s.block > 0 ? 0x5BD46B : s.sky == 0 ? 0xFF4D4D : 0xFFD24D;
                 double y = s.pos.getY() + .02, x = s.pos.getX() + .5, z = s.pos.getZ() + .5;
                 if (s.block == 0 || safe.get()) {
-                    // A small square in the middle of the floor, with the level inside it.
+                    // A small square in the middle of the floor, with the level inside it (numbers only, 2.2).
                     double h = 7 / 32.0; // 7/16 of a block wide
-                    var a = new Vec3d(x - h, y, z - h); var b = new Vec3d(x + h, y, z - h);
-                    var c = new Vec3d(x + h, y, z + h); var d = new Vec3d(x - h, y, z + h);
-                    p.line(a, b, rgb, 1.5); p.line(b, c, rgb, 1.5); p.line(c, d, rgb, 1.5); p.line(d, a, rgb, 1.5);
+                    double x0 = x - h, x1 = x + h, z0 = z - h, z1 = z + h;
+                    p.line(x0, y, z0, x1, y, z0, rgb, 1.5, false); p.line(x1, y, z0, x1, y, z1, rgb, 1.5, false);
+                    p.line(x1, y, z1, x0, y, z1, rgb, 1.5, false); p.line(x0, y, z1, x0, y, z0, rgb, 1.5, false);
                 }
-                if (numbers.get()) p.flat(new Vec3d(x, y + .005, z), Integer.toString(s.block), rgb, .3f);
+                if (numbers.get()) p.flat(new Vec3d(x, y + .005, z), LEVELS[s.block], rgb, .3f);
             }
         }
     }

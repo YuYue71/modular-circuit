@@ -369,7 +369,7 @@ public final class Mining {
             var access = (InteractionAccessor) client.interactionManager;
             if (!access.modularCircuit$breaking()) return;
             String text = Math.round(access.modularCircuit$progress() * 100) + "%";
-            ctx.drawText(client.textRenderer, text, ctx.getScaledWindowWidth() / 2 + 8, ctx.getScaledWindowHeight() / 2 - 4, 0xE2C28A, false);
+            ctx.drawText(client.textRenderer, text, ctx.getScaledWindowWidth() / 2 + 8, ctx.getScaledWindowHeight() / 2 - 4, 0xFFFF55, true);
         }
     }
 

@@ -144,8 +144,10 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider,
         return true;
     }
 
-    public boolean usesKey(String key) {
-        return !invalid && !key.isBlank() && entries.stream().anyMatch(e -> e.enabled && FeatureManager.sameKeys(key, e.key));
+    /** Keys of the enabled macros, none while the file is invalid. FeatureManager reads them for conflicts. */
+    public List<String> keys() {
+        if (invalid) return List.of();
+        return entries.stream().filter(e -> e.enabled && !e.key.isBlank()).map(e -> e.key).toList();
     }
 
     public boolean conflict(String key, int exclude) {
