@@ -71,6 +71,7 @@ public final class FeatureManager implements FeatureRegistrar {
         changed();
     }
     public void hold(Feature f) {
+        if (master && !unlocked(f)) { lockedNotice.accept(f); return; }
         if (allowed(f) && f instanceof ContinuousFeature && held.add(f.id())) sync(f);
     }
 
@@ -203,8 +204,8 @@ public final class FeatureManager implements FeatureRegistrar {
     public boolean uiBlur() { return uiBlur; }
     public void setUiBlur(boolean on) { uiBlur = on; changed(); }
 
-    /** Default interface brightness: dark grey. 0 is the near-black of the first 2.2 restyle, which hid in caves. */
-    public static final int UI_BRIGHTNESS = 50;
+    /** Default interface brightness: dark grey (30 since 2.3, 50 in 2.2). 0 is the near-black of the first 2.2 restyle, which hid in caves. */
+    public static final int UI_BRIGHTNESS = 30;
     /**
      * Interface look (2.2), stored in general.uiBrightness, uiAccent and uiRainbow. Kept as settings so the settings
      * screen shows them with the shared rows; Theme reads them once a frame, so a change shows at once.
@@ -213,6 +214,29 @@ public final class FeatureManager implements FeatureRegistrar {
     private final Setting<String> uiAccent = Setting.color("accent", "#E6E8EE");
     private final Setting<Boolean> uiRainbow = Setting.bool("rainbow", false);
     public List<Setting<?>> uiSettings() { return List.of(uiBrightness, uiAccent, uiRainbow); }
+
+    /**
+     * Cheat tier locks (2.3), stored in general.unlockInfo and general.unlockAction; both unlocked by default. A locked
+     * tier works like the master switch for its features: their on/off choice is kept, they just do not run, and
+     * their keys do nothing. Kept as settings so the General tab shows them with the shared rows; tick() notices a
+     * change and re-syncs, whoever made it.
+     */
+    private final Setting<Boolean> unlockInfo = Setting.bool("unlock_info", true);
+    private final Setting<Boolean> unlockAction = Setting.bool("unlock_action", true);
+    private boolean syncedInfo = true, syncedAction = true;
+    private Consumer<Feature> lockedNotice = f -> {};
+    public List<Setting<?>> tierSettings() { return List.of(unlockInfo, unlockAction); }
+    /** Told when a key or a click asks for a feature of a locked tier, so the player learns why nothing happens. */
+    public void setLockedNotice(Consumer<Feature> notice) { lockedNotice = Objects.requireNonNull(notice); }
+    /** Tier of a feature; a child takes its parent's. */
+    public CheatTier tier(Feature f) { return CheatTier.of(f.parentId().isEmpty() ? f.id() : f.parentId()); }
+    public boolean unlocked(Feature f) {
+        return switch (tier(f)) {
+            case INFO -> unlockInfo.get();
+            case ACTION -> unlockAction.get();
+            case VANILLA -> true;
+        };
+    }
     public int uiBrightness() { return uiBrightness.get(); }
     public String uiAccent() { return uiAccent.get(); }
     public boolean uiRainbow() { return uiRainbow.get(); }
@@ -260,10 +284,11 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     private boolean allowed(Feature f) {
-        return master && (!f.requiresWorld() || inWorld);
+        return master && unlocked(f) && (!f.requiresWorld() || inWorld);
     }
 
     public void trigger(Feature f) {
+        if (master && !unlocked(f)) { lockedNotice.accept(f); return; }
         if (!allowed(f)) return;
         if (f instanceof ActionFeature a) {
             try {
@@ -313,6 +338,11 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     public void tick(boolean worldPresent) {
+        if (unlockInfo.get() != syncedInfo || unlockAction.get() != syncedAction) {
+            syncedInfo = unlockInfo.get();
+            syncedAction = unlockAction.get();
+            registry.values().forEach(this::sync);
+        }
         if (inWorld != worldPresent) {
             if (!worldPresent) leaveWorld();
             else {
@@ -477,6 +507,10 @@ public final class FeatureManager implements FeatureRegistrar {
         read(general, "uiBrightness", uiBrightness);
         read(general, "uiAccent", uiAccent);
         read(general, "uiRainbow", uiRainbow);
+        read(general, "unlockInfo", unlockInfo);
+        read(general, "unlockAction", unlockAction);
+        syncedInfo = unlockInfo.get();
+        syncedAction = unlockAction.get();
         if (general.get("quickPanels") instanceof JsonArray panels) {
             for (int i = 0; i < PANELS && i < panels.size(); i++) {
                 if (!(panels.get(i) instanceof JsonObject panel)) continue;
@@ -571,6 +605,8 @@ public final class FeatureManager implements FeatureRegistrar {
         general.addProperty("uiBrightness", uiBrightness.get());
         general.addProperty("uiAccent", uiAccent.get());
         general.addProperty("uiRainbow", uiRainbow.get());
+        general.addProperty("unlockInfo", unlockInfo.get());
+        general.addProperty("unlockAction", unlockAction.get());
         general.remove("pins");
         general.remove("quickPanel");
         var panels = new JsonArray();

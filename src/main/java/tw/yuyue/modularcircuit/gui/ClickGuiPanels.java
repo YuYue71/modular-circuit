@@ -254,6 +254,8 @@ final class ClickGuiPanels {
      * the panels.
      */
     private void act(Feature f) {
+        // A locked cheat tier (2.3) keeps the choice as it is; trigger only tells the player why.
+        if (!manager.unlocked(f)) { manager.trigger(f); return; }
         if (f instanceof ToggleFeature) { manager.setEnabled(f, !manager.enabled(f)); return; }
         closeScreen.run();
         manager.trigger(f);

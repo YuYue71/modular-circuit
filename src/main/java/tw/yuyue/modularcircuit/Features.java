@@ -17,6 +17,7 @@ final class Features {
         var encoder = new SignalEncoder(chain);
         registrar.register(timing);
         registrar.register(new ContainerCalculator(encoder));
+        registrar.register(new PearlCalculator());
         registrar.register(encoder);
         registrar.register(chain);
         var wheel = new CommandWheel(commands);
@@ -38,6 +39,8 @@ final class Features {
         tw.yuyue.modularcircuit.play.Routine.register(registrar);
         tw.yuyue.modularcircuit.play.Combat.register(registrar);
         tw.yuyue.modularcircuit.play.Traverse.register(registrar);
+        tw.yuyue.modularcircuit.play.Unhindered.register(registrar);
+        tw.yuyue.modularcircuit.play.Freecam.register(registrar);
         tw.yuyue.modularcircuit.play.ClientTimer.register(registrar);
         tw.yuyue.modularcircuit.visual.ContainerSearchView.register(registrar);
     }

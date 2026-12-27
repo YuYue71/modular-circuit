@@ -24,7 +24,7 @@ public final class Catalog {
                 List.of("signal_path", "tick_priority", "piston_preview", "update_range"),
                 List.of("visual_mode", "signal", "power", "qc", "comparator", "delay"),
                 List.of("event_notify", "event_view", "scope"),
-                List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator",
+                List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator", "pearl_calculator",
                         "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map")));
         ORDER.put("display", List.of(
                 List.of("overlay_style", "overlay_legend", "overlay_solo"),
@@ -32,7 +32,8 @@ public final class Catalog {
                 List.of("light_overlay", "sculk_view", "fluid_view", "structure_scan"),
                 List.of("trajectories", "gravity_preview", "explosion_preview", "motion_vectors"),
                 List.of("entity_ids", "item_info", "item_highlight", "container_search"),
-                List.of("fullbright", "no_render", "boss_stack", "name_protect", "sound_filter", "portals")));
+                List.of("fullbright", "no_render", "boss_stack", "name_protect", "sound_filter", "portals"),
+                List.of("freecam")));
         ORDER.put("features", List.of(
                 List.of("no_interact", "mining_trace", "liquid_interact", "rotation_lock", "enderman_look"),
                 List.of("auto_totem", "offhand_swap", "chest_swap", "auto_elytra"),
@@ -43,7 +44,8 @@ public final class Catalog {
         ORDER.put("movement", List.of(
                 List.of("flight", "elytra_cruise", "trident_boost", "dry_riptide"),
                 List.of("no_fall", "safe_walk", "velocity"),
-                List.of("speed", "spider", "step", "auto_mount", "high_jump", "water_walk")));
+                List.of("speed", "spider", "step", "auto_mount", "high_jump", "water_walk"),
+                List.of("no_slow", "fluid_free", "blink")));
         ORDER.put("combat", List.of(
                 List.of("hitboxes", "kill_aura", "criticals"),
                 List.of("bow_aimbot"),

@@ -287,7 +287,8 @@ final class ClickGuiPanel {
                 if (dragged == row) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.SELECTED);
                 else if (over) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.HOVER);
                 else if (isOpen) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.alpha(Theme.RAISED, 0xC0));
-                Theme.text(ctx, row.name, x + MARGIN, iy + 2, on || isOpen ? Theme.TEXT : Theme.MUTED);
+                // A feature of a locked cheat tier (2.3) is drawn faint: it keeps its choice but does not run.
+                Theme.text(ctx, row.name, x + MARGIN, iy + 2, !manager.unlocked(row.feature) ? Theme.FAINT : on || isOpen ? Theme.TEXT : Theme.MUTED);
                 int right = x + w - MARGIN;
                 // The row toggles on a click anywhere, so its check box shows the state without a hover mark.
                 if (row.toggle) Theme.check(ctx, right - 10, iy + 1, on, false, true);

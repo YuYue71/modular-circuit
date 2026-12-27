@@ -9,10 +9,12 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.api.*;
+import tw.yuyue.modularcircuit.core.CheatTier;
 import tw.yuyue.modularcircuit.core.FeatureManager;
 import tw.yuyue.modularcircuit.gui.theme.*;
 import tw.yuyue.modularcircuit.gui.theme.Theme.Icon;
@@ -135,6 +137,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         field.setPlaceholder(Text.literal(t("search_hint").getString()).withColor(Theme.FAINT));
         field.setChangedListener(value -> { query = value; dirty = true; target = 0; });
         search = new Field(field);
+        search.tip(t("search"), t("search_words"));
         int right = px + pw - PAD;
         var master = new Switch(manager::master, () -> manager.setMaster(!manager.master()));
         master.tip(() -> List.of(t("master"), t("master_hint")));
@@ -243,18 +246,36 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         return childrenByParent.getOrDefault(f.id(), List.of());
     }
 
+    /** Every word of the query (split at spaces, 2.3) must occur in the text, case ignored. */
     private boolean matches(String text) {
-        return text.toLowerCase(Locale.ROOT).contains(query.strip().toLowerCase(Locale.ROOT));
+        String hay = text.toLowerCase(Locale.ROOT);
+        for (String word : query.strip().toLowerCase(Locale.ROOT).split("\\s+")) if (!hay.contains(word)) return false;
+        return true;
     }
 
-    private boolean settingMatch(Feature f, Setting<?> s) { return matches(label(f, s).getString() + " " + s.id()); }
+    /**
+     * Common names players search by, such as xray or freecam (2.3): mc.feature.<id>.aliases of the current language,
+     * empty when it has none. Each language lists the English names too, so they work whatever the language.
+     */
+    private static String aliases(Feature f) {
+        String key = "mc.feature." + f.id() + ".aliases";
+        return I18n.hasTranslation(key) ? I18n.translate(key) : "";
+    }
+
+    /**
+     * Settings match by their label only (2.3): internal ids such as xray, shared by twenty "show through blocks"
+     * options, buried the feature a player was looking for under them.
+     */
+    private boolean settingMatch(Feature f, Setting<?> s) { return matches(label(f, s).getString()); }
 
     private boolean anySettingMatch(Feature f) {
         if (f instanceof VisualDisplay && matches(t("hotbar_fields").getString())) return true;
         return f.settings().stream().anyMatch(s -> !s.id().startsWith("line_") && !s.id().equals("layout") && settingMatch(f, s));
     }
 
-    private boolean selfMatch(Feature f) { return matches(name(f).getString() + " " + desc(f).getString() + " " + f.id()); }
+    private boolean selfMatch(Feature f) {
+        return matches(name(f).getString() + " " + desc(f).getString() + " " + f.id() + " " + aliases(f));
+    }
 
     /** Whether f or anything under it matches the search; settings only when the query is not blank. */
     private boolean deepMatch(Feature f) {
@@ -278,6 +299,8 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             var all = new ArrayList<>(searching ? Catalog.CATEGORIES : List.of(page));
             if (searching) for (Feature f : byId.values()) if (!all.contains(categoryOf(f))) all.add(categoryOf(f));
             for (String category : all) listCategory(category, searching);
+            if (!searching && page.equals("general") || searching && matches(tierWords()))
+                tierLines();
             if (!searching && page.equals("general") || searching && matches(interfaceWords()))
                 interfaceLines();
             if (lines.isEmpty()) lines.add(new TextLine(t(searching ? "no_results" : "empty"), Theme.MUTED, 0, false));
@@ -356,6 +379,28 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         public String category() { return "general"; }
         public boolean listed() { return false; }
         public void execute() {}
+    }
+
+    /** Holder that lets SettingRows show the cheat tier locks (FeatureManager.tierSettings) as mc.feature.cheat_tiers.*. */
+    private record TierLocks(List<Setting<?>> settings) implements ActionFeature {
+        public String id() { return "cheat_tiers"; }
+        public String category() { return "general"; }
+        public boolean listed() { return false; }
+        public void execute() {}
+    }
+
+    private String tierWords() {
+        var words = new StringBuilder(t("tiers").getString()).append(' ').append(t("tiers_hint").getString());
+        for (Setting<?> s : manager.tierSettings()) words.append(' ').append(Text.translatable("mc.feature.cheat_tiers." + s.id()).getString());
+        return words.toString();
+    }
+
+    /** Cheat tiers (2.3), before the interface section of the General tab: what the tiers mean, then the two locks. */
+    private void tierLines() {
+        if (!lines.isEmpty()) lines.get(lines.size() - 1).gap += 6;
+        lines.add(new HeaderLine(t("tiers")));
+        lines.add(new TextLine(t("tiers_hint"), Theme.MUTED, 0, false));
+        settingRows.append(lines, new TierLocks(manager.tierSettings()), 0, null, OPEN, () -> dirty = true);
     }
 
     /** Everything the interface section answers to in a search. */
@@ -502,7 +547,10 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         final Feature f;
         final Node main, pin;
         final String openKey, caption;
-        private String cachedKey, shortcut, title;
+        /** Short tier tag drawn after the title (2.3); null for vanilla assist, which needs no mark. */
+        final CheatTier tier;
+        private String cachedKey, shortcut, title, tag;
+        private boolean cachedLock;
         private int cachedSpace, shortcutWidth, titlePixels;
         /** Set by paint, read by the Pin drawn after it. */
         boolean hovered;
@@ -511,12 +559,15 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             openKey = "f:" + f.id();
             caption = name(f).getString();
             this.f = f; this.depth = depth;
+            var level = manager.tier(f);
+            tier = level == CheatTier.VANILLA ? null : level;
             if (f instanceof ToggleFeature) {
                 main = new Switch(() -> manager.enabled(f), () -> manager.setEnabled(f, !manager.enabled(f)));
-                main.tip(() -> List.of(manager.enabled(f) ? t(manager.active(f) ? "state_running" : "state_waiting") : t("state_off")));
+                main.tip(() -> List.of(!manager.unlocked(f) ? t("tier_locked_hint")
+                        : manager.enabled(f) ? t(manager.active(f) ? "state_running" : "state_waiting") : t("state_off")));
             } else if (f instanceof ActionFeature) {
                 main = new Button(t("run"), null, () -> manager.trigger(f)).tip(() -> List.of(!manager.master() ? t("paused")
-                        : f.requiresWorld() && client.world == null ? t("world") : t("open_hint")));
+                        : !manager.unlocked(f) ? t("tier_locked_hint") : f.requiresWorld() && client.world == null ? t("world") : t("open_hint")));
             } else {
                 main = null;
             }
@@ -537,7 +588,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             if (main instanceof Switch) right(main, x + w - 4, y, 18, 10);
             else if (main != null) {
                 right(main, x + w - 4, y, runWidth, 12);
-                main.enabled = manager.master() && (!f.requiresWorld() || client.world != null);
+                main.enabled = manager.master() && manager.unlocked(f) && (!f.requiresWorld() || client.world != null);
             }
             if (pin != null) right(pin, main == null ? x + w - 4 : main.x - 4, y, 11, 11);
         }
@@ -552,24 +603,31 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             String key = manager.key(f);
             int space = edge(x, w) - x;
             // Scrolling changes absolute positions, not available width. Rebinding may change both labels.
-            if (!key.equals(cachedKey) || space != cachedSpace) {
+            boolean locked = !manager.unlocked(f);
+            if (!key.equals(cachedKey) || space != cachedSpace || locked != cachedLock) {
                 cachedKey = key;
                 cachedSpace = space;
+                cachedLock = locked;
+                tag = tier == null ? "" : (locked ? t("tier_locked") : Text.translatable("mc.tier.short." + tier.name().toLowerCase(Locale.ROOT))).getString();
                 shortcut = key.isBlank() ? "" : Theme.fit(key.replace(",", "+"), Math.min(90, w / 4));
                 shortcutWidth = textRenderer.getWidth(shortcut);
                 if (space - shortcutWidth <= 48) shortcut = "";
-                int limit = space - (shortcut.isEmpty() ? 0 : shortcutWidth + 8);
+                int limit = space - (shortcut.isEmpty() ? 0 : shortcutWidth + 8) - (tag.isEmpty() ? 0 : textRenderer.getWidth(tag) + 8);
                 title = Theme.fit(caption, limit - 12);
                 titlePixels = textRenderer.getWidth(title);
             }
             if (!shortcut.isEmpty()) Theme.text(ctx, shortcut, x + space - shortcutWidth, y + 4, Theme.FAINT);
-            Theme.text(ctx, title, x + 6, y + 4, on || open || hover ? Theme.TEXT : Theme.MUTED);
-            if (modifiedDeep(f)) dot(ctx, x + 9 + titlePixels, y + 7);
+            Theme.text(ctx, title, x + 6, y + 4, cachedLock ? Theme.FAINT : on || open || hover ? Theme.TEXT : Theme.MUTED);
+            boolean dotted = modifiedDeep(f);
+            if (dotted) dot(ctx, x + 9 + titlePixels, y + 7);
+            // The tier tag follows the title (and the modified dot), faint so it reads as a note, not a control.
+            if (!tag.isEmpty()) Theme.text(ctx, tag, x + 6 + titlePixels + (dotted ? 10 : 6), y + 4, cachedLock ? Theme.DANGER : Theme.FAINT);
         }
         @Override List<Text> tip(int mx, int my) {
             Node first = pin != null ? pin : main;
             if (first != null && mx > first.x - 4) return null;
-            return List.of(name(f), desc(f), t("row_hint"));
+            if (tier == null) return List.of(name(f), desc(f), t("row_hint"));
+            return List.of(name(f), desc(f), t("tier_row", Text.translatable("mc.tier." + tier.name().toLowerCase(Locale.ROOT))), t("row_hint"));
         }
         @Override boolean click(double mx, double my, int button) {
             if (button == 0) { toggle(); return true; }

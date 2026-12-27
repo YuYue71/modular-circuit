@@ -8,17 +8,20 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import tw.yuyue.modularcircuit.play.Safety;
+import tw.yuyue.modularcircuit.play.Unhindered;
 
 /**
  * Server teleports and corrections. HEAD: the fall guard starts its count over before the handler sends its answer
- * packet. TAIL: the correction feeds the setback backoff of client-side movement. The handler first runs on the
+ * packet, and a running blink stops. TAIL: the correction feeds the setback backoff of client-side movement. The handler first runs on the
  * network thread, where NetworkThreadUtils.forceMainThread reschedules it, so both act on the client thread only.
  */
 @Mixin(ClientPlayNetworkHandler.class)
 abstract class SetbackMixin {
     @Inject(method = "onPlayerPositionLook", at = @At("HEAD"))
     private void modularCircuit$teleport(PlayerPositionLookS2CPacket packet, CallbackInfo ci) {
-        if (MinecraftClient.getInstance().isOnThread()) Safety.teleported();
+        if (!MinecraftClient.getInstance().isOnThread()) return;
+        Safety.teleported();
+        Unhindered.teleported();
     }
 
     @Inject(method = "onPlayerPositionLook", at = @At("TAIL"))

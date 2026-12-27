@@ -9,7 +9,8 @@
     "ThemedWidgetMixin", "ThemedFieldMixin", "WorldChangeMixin", "FallGuardMixin", "SetbackMixin", "GlideStartMixin", "LedgeMixin",
     "InteractionAccessor", "ClientAccessor", "BuildHooksMixin", "UseMixin", "SignEditAccessor", "BookEditAccessor", "EditBoxAccessor", "ScrollAccessor", "BobberAccessor",
     "PortalScreenMixin", "TimeUpdateMixin", "DisconnectScreenMixin", "MiningHooksMixin", "MiningInputMixin", "MiningAnswerMixin", "FluidFloorMixin", "HoverMixin", "FovMixin", "CombatHooksMixin",
-    "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor"],
+    "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor", "NoSlowMixin", "NoSlowPlayerMixin", "SlimeStepMixin", "HoneySlideMixin", "FluidFreeMixin", "BlinkPacketMixin",
+    "FreecamCameraMixin", "FreecamRenderMixin", "FreecamClickMixin"],
   "mixins": ["TraverseMixin", "TridentItemMixin", "GroundMixin", "ClimbMixin", "EffectAccessor", "SwingMixin"],
   "injectors": { "defaultRequire": 1 }
 }

@@ -51,6 +51,13 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
         });
+        // A key or click on a feature of a locked cheat tier (2.3) says why nothing happens, in the action bar.
+        manager.setLockedNotice(f -> {
+            var player = MinecraftClient.getInstance().player;
+            String owner = f.parentId().isEmpty() ? f.id() : f.parentId();
+            if (player != null) player.sendMessage(Text.translatable("mc.tier.locked", Text.translatable("mc.feature." + owner + ".name"),
+                    Text.translatable("mc.tier." + manager.tier(f).name().toLowerCase(java.util.Locale.ROOT))), true);
+        });
         tw.yuyue.modularcircuit.play.LocalServer.install();
         Features.register(manager, commands);
         tw.yuyue.modularcircuit.gui.ClickGui.register(manager);

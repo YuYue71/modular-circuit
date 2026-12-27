@@ -50,7 +50,7 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
     private final Setting<String> coords=choice("coords","target","off","target","all"),
             precision=choice("precision","short","short","exact","shortest"),
             panel=choice("panel","top","top","left");
-    private final Setting<Integer> tracerRange=integer("tracer_range",128,1,128),
+    private final Setting<Integer> tracerRange=integer("tracer_range",128,1,512),
             tracerLimit=integer("tracer_limit",128,1,128);
     // ownerLookup: whether an unknown owner may be looked up at the Mojang profile service (PlayerNames).
     private final Setting<Boolean> ownerLookup=bool("owner_lookup",true), combine=bool("combine",true);
@@ -61,7 +61,8 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
     private final Setting<String> only=choice("only","all","all","g0","g1","g2","g3");
     private final Setting<Boolean> names=bool("names",true), counts=bool("counts",true),
             self=bool("self",true);
-    private final Setting<Integer> radius=integer("radius",128,1,128);
+    // Up to 512 (2.3): a vanilla server tracks players at most 512 blocks away, less with its view distance.
+    private final Setting<Integer> radius=integer("radius",128,1,512);
     private static final int[] COLORS={0x75f3a6,0xffdc75,0x8ab8ff,0xff99cf};
     private ClientWorld world;
     private Map<Integer,Integer> phases=Map.of();
