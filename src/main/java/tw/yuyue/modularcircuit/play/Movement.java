@@ -155,7 +155,8 @@ public final class Movement {
 
     /**
      * Steady glide in the look direction. While on it also flares glide touchdowns (Safety.flare) and guards the glide
-     * against the server's own wall crash (Safety.guardCrash). The server runs a glide of its own that this cannot steer; see Glide.
+     * against the server's own wall crash (Safety.guardCrash); 2.1.1: after such a crash the elytra deploys again by
+     * itself (Safety.resume). The server runs a glide of its own that this cannot steer; see Glide.
      *
      * Hover (2.0): with the hover setting the elytra still glides on a remote server (others see a glide, the elytra wears
      * as in vanilla), but the client does not fly it: it holds the player in the air. A hover session starts when the local
@@ -310,6 +311,8 @@ public final class Movement {
             gliding = true;
             Glide.track(player);
             Safety.guardCrash(player);
+            // The fold ends the glide on purpose: a crash report of this tick must not deploy it again (Safety.resume).
+            Safety.noResume();
             Safety.endGlide(player);
             if (Safety.takeLift()) {
                 var v = player.getVelocity();
@@ -332,6 +335,8 @@ public final class Movement {
             Glide.persist(true);
             // The server counts every downward packet of the hover as falling, and glides under it: guard both.
             Safety.hold(HOLD, true);
+            // The session deploys its own glides (Hover.redeploy); the crash guard's resume would add a second START.
+            Safety.ownDeploys(true);
             steering = steer();
         }
 
@@ -394,6 +399,7 @@ public final class Movement {
             steering = false;
             Glide.persist(false);
             Safety.hold(HOLD, false);
+            Safety.ownDeploys(false);
             Control.release(id());
         }
 
@@ -492,7 +498,8 @@ public final class Movement {
     static final class NoFall implements ToggleFeature {
         /**
          * Immunity to the elytra wall crash (flyIntoWall): the server simulates the glide itself, so when its next tick would
-         * hurt, the packet reports the ground and the server ends the glide first (Safety.crash). Re-deploying is up to the player.
+         * hurt, the packet reports the ground and the server ends the glide first (Safety.crash). 2.1.1: the elytra deploys
+         * again by itself once the server's push into the wall is gone (Safety.resume), at most 3 times in a row.
          */
         private final Setting<Boolean> kinetic = bool("kinetic", true);
         public String id() { return "no_fall"; }

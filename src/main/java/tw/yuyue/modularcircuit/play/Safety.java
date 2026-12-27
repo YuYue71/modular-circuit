@@ -7,6 +7,7 @@ import net.minecraft.block.PointedDripstoneBlock;
 import net.minecraft.block.enums.Thickness;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.enchantment.Enchantments;
@@ -36,7 +37,8 @@ import net.minecraft.util.math.Vec3d;
  * apply it, so the player is lifted for one tick instead: the upward packet clears the server's count harmlessly.
  * The fall guard never spoofs a glide, because the server ends a glide on the ground (LivingEntity.tickFallFlying); a
  * guarded glide gets one tick of lift right before touchdown instead (flare). The crash guard does so on purpose: a
- * landing report ends a glide the server would crash into a wall (crash, guardCrash).
+ * landing report ends a glide the server would crash into a wall (crash, guardCrash). 2.1.1: the elytra then deploys
+ * again by itself once the server's push into the wall is gone (resume), so a crash costs a short drop, not the flight.
  *
  * Anti Hunger. Sprint exhaustion and the jump check only apply while the server believes the player stands on the
  * ground (ServerPlayerEntity.increaseTravelMotionStats, the jump test in onPlayerMove), so level ground is reported
@@ -96,6 +98,34 @@ public final class Safety {
     /** Set when lift() asked for an upward tick; a hover, which sets its whole velocity, reads it (takeLift). */
     private static boolean lifted;
 
+    /** 2.1.1 resume: armed by a crash report (clock resumeFrom), until resume() deploys again or gives up. */
+    private static boolean resumeArmed;
+    private static long resumeFrom;
+    /** Blocked axes of the crash that armed it (Glide.crashDir) and the estimate of the server's velocity at the report. */
+    private static Vec3d resumeDir = Vec3d.ZERO, resumeSpeed = Vec3d.ZERO;
+    /** Ticks in a row, since the report, that the reported position sat against the obstacle on every blocked axis. */
+    private static int flushTicks;
+    /** Re-deploys in the current run of crashes and the clock of the last one. */
+    private static int resumes;
+    private static long lastResume = Long.MIN_VALUE / 2;
+    /** A hover session runs: it deploys its own glides (Hover.redeploy), so resume() leaves them alone. */
+    private static boolean ownDeploys;
+    /**
+     * Ticks the reported position has to sit against the obstacle before the deploy. One server air tick from there
+     * clears the velocity into it (Entity.move); the other two are margin for packets that reach the server bunched up.
+     */
+    private static final int RESUME_FLUSH = 3;
+    /** Ticks after the report that resume() waits at most; then the way down stays protected as before 2.1.1. */
+    private static final int RESUME_WINDOW = 40;
+    /** Re-deploys in a row (each within RUN_GAP ticks of the last) before the glide stays ended, so a wall cannot make it flicker. */
+    private static final int MAX_RESUMES = 3, RUN_GAP = 60;
+    /**
+     * Without a wall to sit against, the deploy waits until an upper bound of the server's speed is under this: a glide
+     * tick into a wall then loses less than the 0.3 blocks per tick that hurt. The bound is the estimate times 1.3 plus
+     * 0.1 (it ran up to about 22 % low in a measured glide), decayed by air drag 0.91 per tick.
+     */
+    private static final double RESUME_SAFE = .25;
+
     /** Keeps the guard on while held, for the feature with this id. */
     static void hold(String id, boolean on) {
         if (on) HOLDERS.add(id);
@@ -123,6 +153,18 @@ public final class Safety {
     static void hoverGuard(boolean on) { hoverGuard = on; }
 
     static boolean kinetic() { return kinetic || hoverGuard; }
+
+    /** Elytra Cruise's hover session while it runs: it deploys again by itself, so resume() leaves its glides alone. */
+    static void ownDeploys(boolean on) {
+        ownDeploys = on;
+        if (on) noResume();
+    }
+
+    /** A fold (double jump) ends the glide on purpose: a crash report of the same tick must not deploy it again. */
+    static void noResume() {
+        resumeArmed = false;
+        flushTicks = 0;
+    }
 
     /** Anti Hunger switch. */
     static void hunger(boolean on) { hunger = on; }
@@ -185,6 +227,7 @@ public final class Safety {
             crashAge = player.age;
             spoofed = true;
             fallen = 0;
+            armResume();
         }
         boolean cleared = serverClears(player);
         if (cleared) fallen = 0;
@@ -229,6 +272,69 @@ public final class Safety {
         // Risk: a packet sent earlier this tick may have added a drop (a fast cruise descent); the landing applies it too.
         if (!crash(player, dropAge == player.age ? tickDrop : 0)) return;
         report(player);
+        armResume();
+    }
+
+    /**
+     * The crash guard just ended the server's glide; from its next tick the server runs ordinary air physics. A report
+     * in the next ticks of the same crash (the client glides on for a round trip and may predict it again) keeps the
+     * first arming and adds its axes.
+     */
+    private static void armResume() {
+        if (ownDeploys) return;
+        Vec3d dir = Glide.crashDir(), v = Glide.velocity();
+        if (resumeArmed && clock - resumeFrom <= 2) {
+            resumeDir = new Vec3d(resumeDir.x != 0 ? resumeDir.x : dir.x, 0, resumeDir.z != 0 ? resumeDir.z : dir.z);
+            return;
+        }
+        resumeArmed = true;
+        resumeFrom = clock;
+        resumeDir = dir;
+        resumeSpeed = v == null ? Vec3d.ZERO : v;
+        flushTicks = 0;
+    }
+
+    /**
+     * 2.1.1, every tick (END_CLIENT_TICK, after this tick's move packet): deploys the elytra again after the crash guard
+     * ended a glide, once the server's velocity into the obstacle is gone, so the new glide cannot crash. Measured on the
+     * integrated server: the report goes out up to two ticks before the wall, and the server's air ticks only decay its
+     * velocity (0.55, then 0.91 per tick) until it moves from a position the client reported against the wall; that
+     * move collides and clears the velocity on the blocked axis (Entity.move). Deploying earlier (2.1.1 first try, as
+     * soon as the client saw the glide end) restarted the glide at 0.3 blocks per tick into the wall and it hurt.
+     * So it waits until the reported position has sat against the obstacle on every blocked axis (Glide.flush) for
+     * RESUME_FLUSH ticks, or, without such a wall, until the bound of the server's speed is under RESUME_SAFE. Then one
+     * on-ground-false packet (the server refuses the start while it keeps a reported landing; the fall guard reports
+     * them on the way down), checkFallFlying and START_FALL_FLYING, as Elytra Cruise's hover deploys. Never while the
+     * client still glides: a START during a glide stops it (ServerPlayNetworkHandler.onClientCommand). The new glide's
+     * estimate starts from what is known (Glide.seed): 0 on the cleared axes, the decayed estimate on the others.
+     * Gives up after RESUME_WINDOW ticks, on the ground, in water or lava, climbing, riding, flying, for a new player
+     * object and in a hover session; after MAX_RESUMES in a row the glide stays ended. The way down stays protected
+     * by whoever guarded the glide (No fall damage, Elytra Cruise's untilLanding).
+     * Risk: the speed bound rests on the open-loop estimate; the flush path does not.
+     */
+    private static void resume(ClientPlayerEntity player) {
+        if (!resumeArmed) return;
+        long since = clock - resumeFrom;
+        if (player != owner || ownDeploys || since > RESUME_WINDOW || player.isOnGround() || player.isTouchingWater()
+                || player.isInLava() || player.hasVehicle() || player.isClimbing() || player.getAbilities().flying
+                || player.isCreative() || player.isSpectator() || !player.isAlive()) { noResume(); return; }
+        flushTicks = Glide.flush(player, resumeDir) ? flushTicks + 1 : 0;
+        if (player.isFallFlying()) return; // the server's glide flag has not reached the client yet
+        double decay = Math.pow(.91, since);
+        boolean cleared = flushTicks >= RESUME_FLUSH;
+        if (!cleared && (resumeSpeed.horizontalLength() * 1.3 + .1) * decay >= RESUME_SAFE) return;
+        noResume();
+        if (clock - lastResume > RUN_GAP) resumes = 0;
+        if (resumes >= MAX_RESUMES) return;
+        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.OnGroundOnly(false));
+        spoofed = false;
+        sentGround = false;
+        if (!player.checkFallFlying()) return;
+        player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));
+        resumes++;
+        lastResume = clock;
+        Glide.seed(new Vec3d(cleared && resumeDir.x != 0 ? 0 : resumeSpeed.x * decay, player.getVelocity().y,
+                cleared && resumeDir.z != 0 ? 0 : resumeSpeed.z * decay));
     }
 
     /**
@@ -363,7 +469,8 @@ public final class Safety {
         clock++;
         if (tripped && clock - tripStart > 200) { tripped = false; setbacks = 0; }
         var player = client.player;
-        if (player == null) { untilLanding = false; return; }
+        if (player == null) { untilLanding = false; noResume(); return; }
+        resume(player);
         if (untilLanding) {
             boolean down = player.isOnGround() || player.isTouchingWater() || player.hasVehicle()
                     || player.getBlockStateAtPos().isIn(BlockTags.CLIMBABLE);
@@ -433,6 +540,9 @@ public final class Safety {
         tickDrop = 0;
         dropAge = -1;
         spoofed = false;
+        noResume();
+        resumes = 0;
+        lastResume = Long.MIN_VALUE / 2;
         owner = null;
         fallen = Double.POSITIVE_INFINITY;
         lastY = Double.NaN;

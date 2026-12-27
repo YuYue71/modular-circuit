@@ -155,7 +155,17 @@ final class Notebot implements ToggleFeature, WorldRenderer, SettingsScreenProvi
         else load();
     }
 
-    public void onDisable() { running = false; stop(); }
+    /**
+     * 2.1.1: switching Notebot off also switches its stage off (a build or cleanup stops, the preview goes), as the
+     * player expects of the main switch. Only when Notebot itself was switched off: the global pause and leaving the
+     * world stop both features without changing what is switched on, and the stage may still run while Notebot is off
+     * (the build comes before the song, and play_when_built switches Notebot on afterwards).
+     */
+    public void onDisable() {
+        running = false;
+        stop();
+        if (!registrar.enabled(this) && registrar.enabled(stage)) registrar.setEnabled(stage, false);
+    }
 
     /** Starts the song over from the file (after the arrangement changed or a stage was built); only while running. */
     void reload() {

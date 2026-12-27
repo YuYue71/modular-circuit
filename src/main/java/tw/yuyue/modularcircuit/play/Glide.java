@@ -32,10 +32,44 @@ public final class Glide {
 
     /** Whether the estimate goes on while the client sees no glide (a hover session: the server may stop gliding and the hover starts it again). */
     private static boolean persist;
+    /**
+     * 2.1.1: the axes the last predicted crash was blocked on, as the sign of the server's velocity there (0 for an axis
+     * that was not blocked; y unused). Safety.resume reads it to tell when the player sits against that obstacle.
+     */
+    private static Vec3d crashDir = Vec3d.ZERO;
 
     static void persist(boolean on) { persist = on; }
 
     static void reset() { server = null; trackedAge = -1; }
+
+    /** The estimate of the server's glide velocity; null when not tracked. */
+    static Vec3d velocity() { return server; }
+
+    /** Blocked axes of the last crash kineticAhead predicted (see crashDir). */
+    static Vec3d crashDir() { return crashDir; }
+
+    /**
+     * 2.1.1: starts the estimate of a glide the crash guard deployed again (Safety.resume) from what the server's
+     * velocity is known to be, instead of the fresh-deploy guess in track(). The next track() advances it by the first
+     * glide tick.
+     */
+    static void seed(Vec3d v) {
+        server = v;
+        trackedAge = -1;
+    }
+
+    /**
+     * 2.1.1: whether the player's box, where the client stands (and last reported), touches an obstacle on every axis
+     * of dir that is not 0, moving toward dir's sign. The server's own move from such a position collides on those
+     * axes and so clears its velocity there (Entity.move). False when dir has no axis.
+     */
+    static boolean flush(ClientPlayerEntity player, Vec3d dir) {
+        if (dir.x == 0 && dir.z == 0) return false;
+        Vec3d probe = new Vec3d(dir.x * MARGIN, 0, dir.z * MARGIN);
+        Vec3d moved = collide(player, probe, player.getBoundingBox());
+        return (dir.x == 0 || !MathHelper.approximatelyEquals(moved.x, probe.x))
+                && (dir.z == 0 || !MathHelper.approximatelyEquals(moved.z, probe.z));
+    }
 
     /** Whether the estimate is live: advanced on this tick or the last one, so it still follows the server's glide. */
     static boolean tracking(ClientPlayerEntity player) { return server != null && player.age - trackedAge <= 1; }
@@ -90,7 +124,12 @@ public final class Glide {
         return (before - Math.hypot(x ? 0 : v.x, z ? 0 : v.z)) * 10 - 3;
     }
 
-    /** Margin around the player's box when predicting wall damage, so a graze one tick later is caught too. */
+    /**
+     * Distance added to each predicted horizontal move along its own direction, so a wall just beyond this tick's move
+     * is caught too. 2.1.1: only along the move. It used to grow the box on every side, and a box grown into a wall the
+     * player glides along overlapped that wall's next block, which then stood in front of the move: every side touch
+     * read as a head-on crash and ended the glide. The server moves the true box, which slides along such a wall.
+     */
     private static final double MARGIN = .05;
     /** Damage below zero that still counts as a crash, so an estimate that is a little off does not let one through (0.15 blocks per tick of speed). */
     private static final double SLACK = 1.5;
@@ -107,18 +146,22 @@ public final class Glide {
         Vec3d s = server;
         if (s == null) return false;
         Vec3d look = player.getRotationVector();
-        Box box = player.getBoundingBox().expand(MARGIN);
+        Box box = player.getBoundingBox();
         // Velocity the client moves by next tick (vanilla glide, cruise or hover), so where its next packet will be.
         Vec3d own = player.getVelocity();
         for (int t = 0; t < 2; t++) {
             double before = s.horizontalLength();
             Vec3d v = step(s, look, player.getPitch(), player.hasStatusEffect(StatusEffects.SLOW_FALLING));
-            Vec3d moved = collide(player, v, box);
-            boolean hit = !MathHelper.approximatelyEquals(moved.x, v.x) || !MathHelper.approximatelyEquals(moved.z, v.z);
-            if (hit && kinetic(before, v, moved) > -SLACK) return true;
+            // The move a little longer along its own direction only (MARGIN); which axis it blocks decides the damage of v itself.
+            Vec3d probe = v.add(Math.signum(v.x) * MARGIN, 0, Math.signum(v.z) * MARGIN);
+            Vec3d moved = collide(player, probe, box);
+            boolean blockedX = !MathHelper.approximatelyEquals(moved.x, probe.x), blockedZ = !MathHelper.approximatelyEquals(moved.z, probe.z);
+            if ((blockedX || blockedZ) && (before - Math.hypot(blockedX ? 0 : v.x, blockedZ ? 0 : v.z)) * 10 - 3 > -SLACK) {
+                crashDir = new Vec3d(blockedX ? Math.signum(v.x) : 0, 0, blockedZ ? Math.signum(v.z) : 0);
+                return true;
+            }
             box = box.offset(collide(player, own, box));
-            s = new Vec3d(MathHelper.approximatelyEquals(moved.x, v.x) ? v.x : 0, moved.y != v.y ? 0 : v.y,
-                    MathHelper.approximatelyEquals(moved.z, v.z) ? v.z : 0);
+            s = new Vec3d(blockedX ? 0 : v.x, moved.y != probe.y ? 0 : v.y, blockedZ ? 0 : v.z);
         }
         return false;
     }

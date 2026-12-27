@@ -1,3 +1,9 @@
+# 2.1.1
+
+- Fix gliding along a wall folding the elytra and dropping you: the wall crash guard of No fall damage and Elytra Cruise read every side touch as a head-on crash and ended the glide. It now only acts on a hit the server's glide would really take, the way the server moves the player.
+- After the wall crash guard ends a glide (flying straight into a wall), the elytra opens again by itself once you no longer push into the wall, so you drop a few ticks instead of falling to the ground; at most 3 times in a row, never after a double tap fold or during a hover.
+- Switching Notebot off also switches its stage off, so a build or cleanup no longer goes on after the main switch is off.
+
 # 2.1.0
 
 - Notebot plays text songs, Note Block Studio (`.nbs`) and MIDI (`.mid`) files from `config/modular_circuit/notebot/`. Text songs take note names (`C4` is middle C) or note block pitches with optional instruments, chord symbols such as `[Am7]` or `[C/E]4`, arpeggios (`~1`), transposing, and times in game ticks (rate set with `@tps`), milliseconds (`@ms`) or beats and bars (`@bpm`, `@meter`). Songs from 2.0 still play.
