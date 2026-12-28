@@ -273,6 +273,8 @@ final class CommandSuggestions {
         int[] b = bounds(text, cursor);
         String input = text.substring(b[2], b[1]);
         if (input.isBlank() || input.startsWith("#")) return;
+        // The cheat lock's command is missing from the tree on purpose and works anyway: no usage, no error.
+        if (tw.yuyue.origo.core.CheatLock.isCommand("/" + input)) return;
         if (input.startsWith("@")) {
             String name = input.split(" +", 2)[0]; // Same split as MacroPlan.compile
             usageError = !MacroPlan.DIRECTIVES.contains(name);

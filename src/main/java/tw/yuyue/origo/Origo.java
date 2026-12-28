@@ -107,7 +107,9 @@ public final class Origo implements ClientModInitializer, IKeybindProvider {
                 }));
         });
         // The cheat restriction's command is not registered (user decision: kept out of sight); ChatLockMixin hands
-        // its chat line to lockCommand before the chat history or the server sees it.
+        // its chat line to lockCommand before the chat history or the server sees it, CommandKeys a macro step, and
+        // ChatInputLockMixin keeps the chat box from calling it an unknown argument while it is typed.
+        commands.setLocalCommand(Origo::lockCommand);
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             commands.onDisable();
             tw.yuyue.origo.control.Control.clear();
@@ -276,9 +278,10 @@ public final class Origo implements ClientModInitializer, IKeybindProvider {
 
     /**
      * The cheat restriction's hidden command (user decision): "<command> true|false <password>" sets the restriction
-     * when the password is right and changes nothing otherwise. Called by ChatLockMixin on the client thread for every
-     * chat line sent from the chat screen; returns true when the line was this command, so it is kept out of the chat
-     * history and never sent. Any other line returns false and goes on as usual.
+     * when the password is right and changes nothing otherwise. Called on the client thread by ChatLockMixin for every
+     * chat line sent from the chat screen, and by CommandKeys for a macro step that is this command; returns true when
+     * the line was this command, so it is kept out of the chat history and never sent. Any other line returns false
+     * and goes on as usual. Note: a macro keeps its lines, password included, as plain text in commands.json.
      * The password check takes hundreds of milliseconds, so it runs on a worker thread and the answer comes back on the
      * client thread. Risk: the password is in the line as typed, so only the char copy reaches the lock (and is wiped
      * there); the String itself cannot be wiped and lives until garbage collection.

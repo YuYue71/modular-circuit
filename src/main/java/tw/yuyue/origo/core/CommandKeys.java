@@ -46,6 +46,14 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider,
     public void setWheelSlots(IntSupplier slots) { wheelSlots = slots; }
     public int slots() { return wheelSlots.getAsInt(); }
 
+    /**
+     * Runs a step that is the cheat lock's command (CheatLock.isCommand) inside the client: Origo sets it to its
+     * lockCommand, so this package does not depend on Origo. Gets the line with its slash. Without it such a step
+     * would go to Fabric's client commands, which reject it because the command is deliberately not registered.
+     */
+    private java.util.function.Consumer<String> localCommand = line -> {};
+    public void setLocalCommand(java.util.function.Consumer<String> handler) { localCommand = handler; }
+
     public List<String> pages() {
         var pages = entries.stream().filter(e -> e.slot > 0).map(Entry::page).distinct().toList();
         return pages.isEmpty() ? List.of("1") : pages;
@@ -248,19 +256,25 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider,
         for (int i=run.index;i<steps.size();i++) {
             if (generation!=session || !connected(run)) return;
             var step=steps.get(i);
-            if (step.kind()==MacroPlan.Kind.COMMAND && !MinecraftClient.getInstance().isInSingleplayer() && spam+SPAM_COST>SPAM_LIMIT) {
+            // The cheat lock's command never reaches the server, so it neither counts toward nor waits for the spam limit.
+            boolean local=step.kind()==MacroPlan.Kind.COMMAND && CheatLock.isCommand("/"+step.text());
+            boolean sent=step.kind()==MacroPlan.Kind.COMMAND && !local;
+            if (sent && !MinecraftClient.getInstance().isInSingleplayer() && spam+SPAM_COST>SPAM_LIMIT) {
                 int wait=spam+SPAM_COST-SPAM_LIMIT;
                 pending=new Run(entry,run.plan,run.world,run.handler,i,clock+wait,run.id);
                 notifyPlayer("throttled",wait);
                 return;
             }
-            if (step.kind()==MacroPlan.Kind.COMMAND) spam+=SPAM_COST;
+            if (sent) spam+=SPAM_COST;
             switch(step.kind()) {
                 case MESSAGE -> MinecraftClient.getInstance().player.sendMessage(Text.literal(step.text()),false);
                 case COMMAND -> {
-                    // Resolve the range from the state at sending time, which the server sees with this command.
-                    if (rangeFeedback.get()) ranges.sent(step.text(),run.id);
-                    run.handler.sendChatCommand(step.text());
+                    if (local) localCommand.accept("/"+step.text());
+                    else {
+                        // Resolve the range from the state at sending time, which the server sees with this command.
+                        if (rangeFeedback.get()) ranges.sent(step.text(),run.id);
+                        run.handler.sendChatCommand(step.text());
+                    }
                 }
                 case STOP -> { return; }
                 case WAIT -> {}

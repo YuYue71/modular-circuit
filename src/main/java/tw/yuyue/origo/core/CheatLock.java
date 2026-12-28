@@ -78,6 +78,14 @@ public final class CheatLock {
         return MessageDigest.isEqual(typed, hex(PHRASE)) ? words : null;
     }
 
+    /**
+     * Whether a line (with its slash) is the lock's command, with or without its arguments. Used where the command
+     * must not be treated as an unknown one: the chat box's suggestions, macro steps, ranges and usage hints.
+     */
+    public static boolean isCommand(String line) {
+        return command(line) != null;
+    }
+
     /** PBKDF2-HMAC-SHA256 of a password (encoded as UTF-8 by the JDK) into a 32 byte key. */
     static byte[] derive(char[] password, byte[] salt, int rounds) {
         PBEKeySpec spec = new PBEKeySpec(password, salt, rounds, KEY_BYTES * 8);
