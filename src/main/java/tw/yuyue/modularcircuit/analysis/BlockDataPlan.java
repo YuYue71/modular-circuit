@@ -22,7 +22,8 @@ import org.jetbrains.annotations.Nullable;
  * sends nothing at all, so an edit is never half sent for that reason.
  *
  * Depends on: Minecraft's NBT classes (NbtElement.toString is the compact SNBT the commands read) and Brigadier's
- * StringReader. Used by: editor.BlockDataSession, editor.BlockDataPanel. Pure and thread-agnostic.
+ * StringReader. Used by: editor.BlockDataSession, editor.BlockDataPanel, and for entities (entity()) and value
+ * rows editor.EntityDataSession, editor.DataPanel. Pure and thread-agnostic.
  */
 public final class BlockDataPlan {
     private BlockDataPlan() {}
@@ -79,15 +80,24 @@ public final class BlockDataPlan {
 
     // ---- commands ---------------------------------------------------------------------------------------------
 
-    /** The data commands for the changes, in order, each at most LIMIT characters. */
-    public static Result data(String at, List<Change> changes) {
+    /** The data commands for a block's changes, in order, each at most LIMIT characters. */
+    public static Result data(String at, List<Change> changes) { return commands("block " + at, changes); }
+
+    /**
+     * The same for an entity, addressed by its UUID (the entity data editor). Vanilla refuses data commands on
+     * players, so the caller never plans for one.
+     */
+    public static Result entity(String uuid, List<Change> changes) { return commands("entity " + uuid, changes); }
+
+    /** target: "block x y z" or "entity <uuid>", as data modify and data remove take it. */
+    private static Result commands(String target, List<Change> changes) {
         var out = new ArrayList<String>();
         var tooLong = new ArrayList<String>();
         for (var c : changes) {
             if (c.value() == null) {
-                String command = "data remove block " + at + " " + c.path();
+                String command = "data remove " + target + " " + c.path();
                 if (command.length() <= LIMIT) out.add(command); else tooLong.add(c.path());
-            } else set(at, c.path(), c.value(), out, tooLong);
+            } else set(target, c.path(), c.value(), out, tooLong);
         }
         return new Result(List.copyOf(out), List.copyOf(tooLong));
     }
@@ -116,26 +126,26 @@ public final class BlockDataPlan {
     }
 
     /** data modify ... set value, split as the class note describes. */
-    private static void set(String at, String path, NbtElement value, List<String> out, List<String> tooLong) {
-        String head = "data modify block " + at + " " + path + " set value ";
+    private static void set(String target, String path, NbtElement value, List<String> out, List<String> tooLong) {
+        String head = "data modify " + target + " " + path + " set value ";
         if (head.length() + value.toString().length() <= LIMIT) { out.add(head + value); return; }
         if (value instanceof NbtCompound c) {
             var rest = new ArrayList<String>();
             var packed = pack(head, c, rest);
             if (packed == null) { tooLong.add(path); return; }
             out.add(head + packed);
-            for (String k : rest) set(at, path + "." + key(k), c.get(k), out, tooLong);
+            for (String k : rest) set(target, path + "." + key(k), c.get(k), out, tooLong);
         } else if (value instanceof NbtList list) {
             int first = leading(head, list);
             if (first < 0) { tooLong.add(path); return; }
             out.add(head + prefix(list, first));
-            for (int i = first; i < list.size(); i++) append(at, path, list.get(i), out, tooLong);
+            for (int i = first; i < list.size(); i++) append(target, path, list.get(i), out, tooLong);
         } else tooLong.add(path);
     }
 
     /** data modify ... append value for one list element, split under the new last element ([-1]) when needed. */
-    private static void append(String at, String path, NbtElement element, List<String> out, List<String> tooLong) {
-        String head = "data modify block " + at + " " + path + " append value ";
+    private static void append(String target, String path, NbtElement element, List<String> out, List<String> tooLong) {
+        String head = "data modify " + target + " " + path + " append value ";
         if (head.length() + element.toString().length() <= LIMIT) { out.add(head + element); return; }
         String last = path + "[-1]";
         if (element instanceof NbtCompound c) {
@@ -143,12 +153,12 @@ public final class BlockDataPlan {
             var packed = pack(head, c, rest);
             if (packed == null) { tooLong.add(last); return; }
             out.add(head + packed);
-            for (String k : rest) set(at, last + "." + key(k), c.get(k), out, tooLong);
+            for (String k : rest) set(target, last + "." + key(k), c.get(k), out, tooLong);
         } else if (element instanceof NbtList list) {
             int first = leading(head, list);
             if (first < 0) { tooLong.add(last); return; }
             out.add(head + prefix(list, first));
-            for (int i = first; i < list.size(); i++) append(at, last, list.get(i), out, tooLong);
+            for (int i = first; i < list.size(); i++) append(target, last, list.get(i), out, tooLong);
         } else tooLong.add(last);
     }
 

@@ -19,8 +19,9 @@ public final class VisualDisplay implements ToggleFeature {
     private boolean enabled;
     private final Setting<Integer> near=integer("near",4,1,32), far=integer("far",12,1,128);
     private final Setting<String> placement=choice("placement","hotbar","hotbar","right","world");
-    private static final List<String> FIELDS=List.of("signal","comparator","delay","tick_priority",
-            "power","qc","signal_path","order","piston_preview","update_range");
+    // A saved layout naming a removed layer (signal, comparator, delay, power) drops it in order().
+    private static final List<String> FIELDS=List.of("tick_priority",
+            "qc","signal_path","order","piston_preview","update_range");
     private final Map<String,Setting<Boolean>> fields=new LinkedHashMap<>();
     private final Setting<String> layout=string("layout",String.join(",",FIELDS),512);
     private final Map<String,Setting<String>> lines=new LinkedHashMap<>();
@@ -216,22 +217,15 @@ public final class VisualDisplay implements ToggleFeature {
         if (!hit && !pin && !related) {
             if (!onPath && dist>f.radius()*f.radius()) return;
             if (!detail(pos)) {
-                if (layer.equals("comparator") || layer.equals("power") || layer.equals("qc")) return;
-                if (layer.equals("signal") && onPath && !key && f.path.valuesShown()) return;
-                boolean signal=layer.equals("signal") && !text.equals("0") && dist<=f.near.get()*f.near.get();
-                if (f.mode.equals("compact") && !key && !signal && !layer.equals("delay") && !layer.equals("tick_priority")
+                if (layer.equals("qc")) return;
+                if (f.mode.equals("compact") && !key && !layer.equals("tick_priority")
                         && !layer.equals("piston_preview") && !layer.equals("order")) return;
             }
         }
-        int rank=hit?0:pin?1:key || related?2:onPath?3:layer.equals("delay")?4:5;
-        if ((layer.equals("signal_path") || layer.equals("signal")) &&
-                text.equals(f.values.putIfAbsent(pos,text))) return;
+        int rank=hit?0:pin?1:key || related?2:onPath?3:5;
+        if (layer.equals("signal_path") && text.equals(f.values.putIfAbsent(pos,text))) return;
         var mark=new Mark(pos,m,scale,text,rgb,opacity,bg,xray && (hit || allowXray(pos)),rank,dist);
         if (hit) {
-            if (layer.equals("signal")) {
-                String value=Text.translatable("mc.gui.level").getString()+" "+text;
-                mark=new Mark(mark.key,m,scale,value,rgb,opacity,bg,false,rank,dist);
-            }
             // Stable ordering even when layers are enabled in a different sequence.
             int index=f.order().indexOf(layer);
             if (index<0) { f.queue.add(mark);return; }

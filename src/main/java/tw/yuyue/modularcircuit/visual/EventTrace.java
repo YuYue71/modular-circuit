@@ -12,7 +12,11 @@ import net.minecraft.world.World;
 import tw.yuyue.modularcircuit.api.Setting;
 import tw.yuyue.modularcircuit.api.ToggleFeature;
 
-/** Server hooks only publish immutable rows. Client frames and server GT are separate clocks. */
+/**
+ * Signal edge alerts, listed under Redstone scope (user decision: one entry for the scope and its alerts). It stays
+ * a feature of its own, so its switch, key and settings carry over; the scope samples, this only reports.
+ * Server hooks only publish immutable rows. Client frames and server GT are separate clocks.
+ */
 public final class EventTrace implements ToggleFeature {
     private static final Setting<Boolean> up=Setting.bool("rise",true), down=Setting.bool("fall",true),
             pulse=Setting.bool("pulse",true), reports=Setting.bool("tis",false);
@@ -28,6 +32,7 @@ public final class EventTrace implements ToggleFeature {
     public EventTrace() { TisLog.install(); }
     public String id() { return "event_notify"; }
     public String category() { return "features"; }
+    public String parentId() { return "scope"; }
     public boolean requiresWorld() { return true; }
     public List<Setting<?>> settings() { return List.of(up,down,pulse,timeout,reports); }
     public void onEnable() { notify=true; }

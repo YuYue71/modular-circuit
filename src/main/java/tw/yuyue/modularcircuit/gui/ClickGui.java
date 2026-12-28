@@ -17,9 +17,10 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
  * Two features share one ClickGuiPanels (user decisions: one key shows every panel, one switch keeps them all on):
  * - quick_panel (toggle): shows the panels as a HUD element while on; play goes on as usual. Its settings hold the
  *   width, the opacity and the panel names (blank: "Quick panel N").
- * - quick_panel_cursor (child, hold or toggle), shown as Cursor mode: the one cursor key of the mod (user decision:
- *   no key per feature). While held, ClickGuiScreen frees the mouse over the same panels and over every shown
- *   CursorLayer other features added (the block data editor's panel), and passes the movement keys through;
+ * - quick_panel_cursor (hold or toggle), shown as Cursor mode: the one cursor key of the mod (user decision: no key
+ *   per feature), a feature of its own in the General tab rather than under Quick panel (user decision; it serves
+ *   the block data editor as well). While held, ClickGuiScreen frees the mouse over the same panels and over every
+ *   shown CursorLayer other features added (the block data editor's panel), and passes the movement keys through;
  *   releasing it gives the camera back. It also shows hidden panels, so this key alone gives "hold to show the
  *   panels and the cursor". The id stays from when it served the quick panels alone, so saved keys carry over.
  * Neither has a default key (user decision, 2.2): common free keys clash with popular mods. Both live in the usual
@@ -94,6 +95,10 @@ public final class ClickGui {
         }
     }
 
+    /**
+     * Cursor mode, listed on its own. Only its key opens the screen: from the settings screen there is no game to
+     * play behind it (execute refuses over another screen), so the settings screen shows no Run button for it.
+     */
     static final class Cursor implements ScreenProvider {
         private final ClickGuiPanels panel;
 
@@ -101,8 +106,6 @@ public final class ClickGui {
 
         public String id() { return "quick_panel_cursor"; }
         public String category() { return "other"; }
-        public String parentId() { return "quick_panel"; }
-        public boolean listed() { return false; }
         public String defaultKey() { return ""; }
         public boolean requiresWorld() { return true; }
         public List<String> triggerModes() { return List.of("hold", "toggle"); }

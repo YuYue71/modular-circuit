@@ -12,11 +12,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import tw.yuyue.modularcircuit.editor.BlockDataSession;
+import tw.yuyue.modularcircuit.editor.EntityDataSession;
 import tw.yuyue.modularcircuit.play.ContainerSearch;
 
 /**
- * Packets the container search takes part in: block NBT answers (the block data editor's too), and the open,
- * contents, close and block update packets of the screens its auto open clicks (paired in order by ContainerSearch).
+ * Packets the container search takes part in: block NBT answers (the block and entity data editors' too), and
+ * the open, contents, close and block update packets of the screens its auto open clicks (paired in order by
+ * ContainerSearch).
  * Every handler first hops to the client thread
  * (NetworkThreadUtils.forceMainThread throws on the network thread and runs the method again there), so each
  * injection acts only on the client thread and leaves the network thread's first call to vanilla.
@@ -24,14 +26,14 @@ import tw.yuyue.modularcircuit.play.ContainerSearch;
 @Mixin(ClientPlayNetworkHandler.class)
 abstract class ContainerNetMixin {
     /**
-     * Block NBT answers to the search's and the block data editor's own queries (each in its own range of
-     * transaction ids); vanilla's single-callback DataQueryHandler never sees them.
+     * Block and entity NBT answers to the search's and the block and entity data editors' own queries (each in its
+     * own range of transaction ids); vanilla's single-callback DataQueryHandler never sees them.
      */
     @Inject(method = "onNbtQueryResponse", at = @At("HEAD"), cancellable = true)
     private void modularCircuit$answer(NbtQueryResponseS2CPacket packet, CallbackInfo ci) {
         if (!MinecraftClient.getInstance().isOnThread()) return;
         int id = packet.getTransactionId();
-        if (ContainerSearch.answer(id, packet.getNbt()) || BlockDataSession.answer(id, packet.getNbt())) ci.cancel();
+        if (ContainerSearch.answer(id, packet.getNbt()) || BlockDataSession.answer(id, packet.getNbt()) || EntityDataSession.answer(id, packet.getNbt())) ci.cancel();
     }
 
     /** The screen of a container the auto open clicked: its handler is built without a Screen, so nothing flickers open. */

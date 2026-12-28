@@ -153,7 +153,8 @@ public final class CommandKeys implements ToggleFeature, SettingsScreenProvider,
     public boolean conflict(String key, int exclude) {
         if (key.isBlank()) return false;
         if (FeatureManager.sameKeys(key, manager.menuKey()) || FeatureManager.sameKeys(key, manager.masterKey())) return true;
-        for (var f : manager.features()) if (FeatureManager.sameKeys(key, manager.key(f))) return true;
+        // A feature the cheat restriction withholds counts as absent, as in FeatureManager.conflict.
+        for (var f : manager.features()) if (!manager.withheld(f) && FeatureManager.sameKeys(key, manager.key(f))) return true;
         for (int i=0; i<entries.size(); i++)
             if (i != exclude && entries.get(i).enabled && FeatureManager.sameKeys(key, entries.get(i).key)) return true;
         return false;

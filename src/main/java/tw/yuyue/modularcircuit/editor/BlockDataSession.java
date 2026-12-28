@@ -11,6 +11,7 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.command.argument.BlockArgumentParser;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.*;
 import net.minecraft.network.packet.c2s.play.QueryBlockNbtC2SPacket;
@@ -41,20 +42,21 @@ import tw.yuyue.modularcircuit.play.LocalServer;
  * packets), or else the part every player is sent, which is all a vanilla server shows (containers stay empty).
  *
  * Edits need permission level 2: without it every edit method does nothing, so the panel is read only. They are
- * kept as what the player touched (the block, single properties, whole top-level tag keys); everything
- * untouched keeps following the live block, so a repeater's powered or a hopper's contents never get written back
- * by accident. Applying sends only vanilla commands a player with that permission could type (setblock, data),
+ * kept as what the player touched (the block, single properties, and whole top-level tag keys in TagEdits, as the
+ * entity and item editors keep theirs); everything untouched keeps following the live block, so a repeater's
+ * powered or a hopper's contents never get written back by accident. The tag's rows come from DataList (user
+ * decision: the block editor lists every key like the entity editor), through this class as its DataList.Target. Applying sends only vanilla commands a player with that permission could type (setblock, data),
  * paced one per tick, then reads the block again: once to send what setblock could not carry, and once to tell
  * the player what the game kept, recomputed or refused. Commands are not atomic; the first data this session read
  * for a block is kept, so "Restore" can put it back.
  *
  * Risk: an op is exempt from the server's command spam kick (ServerPlayNetworkHandler.checkForSpam), which a
  * player needs to be for permission level 2 on a vanilla server; one command per tick would exceed it otherwise.
- * Depends on: BlockDataPlan, ContainerCalculator.itemsFor, BlockArgumentParser (state strings), play.LocalServer
- * (the integrated server). Used by:
+ * Depends on: BlockDataPlan, TagEdits, DataSchema (the block entity's keys), ContainerCalculator.itemsFor,
+ * BlockArgumentParser (state strings), play.LocalServer (the integrated server). Used by:
  * BlockDataEditor (ticks it), BlockDataPanel (reads and edits), ContainerNetMixin (answers). Client thread only.
  */
-public final class BlockDataSession {
+public final class BlockDataSession implements DataList.Target {
     /** Where the shown block comes from. */
     public enum Mode { CROSSHAIR, COORDINATES }
 
@@ -109,8 +111,7 @@ public final class BlockDataSession {
     /** Another block chosen by the player, or null. */
     private @Nullable Block block;
     private final Map<String, String> props = new LinkedHashMap<>();
-    private final Map<String, NbtElement> set = new LinkedHashMap<>();
-    private final Set<String> removed = new LinkedHashSet<>();
+    private final TagEdits tags = new TagEdits();
 
     // ---- apply ------------------------------------------------------------------------------------------------
     private final class Apply {
@@ -320,7 +321,7 @@ public final class BlockDataSession {
         nbt = read;
         nbtAt = now;
         load = read == null ? Load.NONE : Load.READY;
-        dropUnchanged();
+        if (read != null) tags.settle(read);
     }
 
     private static NbtCompound strip(NbtCompound tag) {
@@ -331,11 +332,11 @@ public final class BlockDataSession {
 
     // ---- edits ------------------------------------------------------------------------------------------------
 
-    boolean dirty() { return block != null || !props.isEmpty() || !set.isEmpty() || !removed.isEmpty(); }
+    boolean dirty() { return block != null || !props.isEmpty() || tags.dirty(); }
 
-    int changes() { return (block != null ? 1 : 0) + props.size() + set.size() + removed.size(); }
+    int changes() { return (block != null ? 1 : 0) + props.size() + tags.count(); }
 
-    boolean applying() { return apply != null; }
+    @Override public boolean applying() { return apply != null; }
 
     /** "sent / total" while commands go out, for the status line; null when idle. */
     @Nullable String progress() {
@@ -345,13 +346,12 @@ public final class BlockDataSession {
 
     boolean touchedBlock() { return block != null; }
     boolean touchedProp(String name) { return props.containsKey(name); }
-    boolean touchedKey(String key) { return set.containsKey(key) || removed.contains(key); }
+    boolean touchedKey(String key) { return tags.touched(key); }
 
     void discardEdits() {
         block = null;
         props.clear();
-        set.clear();
-        removed.clear();
+        tags.clear();
         version++;
     }
 
@@ -378,11 +378,7 @@ public final class BlockDataSession {
         if (effectiveVersion == version) return effective;
         var s = effectiveState();
         NbtCompound out = null;
-        if (s != null && s.hasBlockEntity()) {
-            out = nbt == null ? new NbtCompound() : nbt.copy();
-            for (String k : removed) out.remove(k);
-            for (var e : set.entrySet()) out.put(e.getKey(), e.getValue().copy());
-        }
+        if (s != null && s.hasBlockEntity()) out = tags.on(live());
         effective = out;
         effectiveVersion = version;
         return out;
@@ -414,48 +410,98 @@ public final class BlockDataSession {
         version++;
     }
 
-    /** Sets the tag value at path (keys and list indices from the top-level key down). */
+    /** The live tag to edit on: the last read, or an empty one while there is none. */
+    private NbtCompound live() { return nbt == null ? new NbtCompound() : nbt; }
+
+    /** Sets the tag value at path (keys and list indices from the top-level key down), making what is missing above. */
     void setValue(List<Object> path, NbtElement value) {
-        if (!permitted || path.isEmpty() || !(path.get(0) instanceof String top)) return;
-        if (path.size() == 1) {
-            set.put(top, value.copy());
-            removed.remove(top);
-        } else {
-            var parent = container(path);
-            Object last = path.get(path.size() - 1);
-            if (parent instanceof NbtCompound c && last instanceof String k) c.put(k, value.copy());
-            else if (parent instanceof NbtList l && last instanceof Integer i && i >= 0 && i < l.size()) {
-                if (!l.setElement(i, value.copy())) return;
-            } else return;
-        }
-        untouch(top);
+        if (permitted && tags.set(live(), path, value)) version++;
+    }
+
+    @Override public void remove(List<Object> path) {
+        if (permitted && tags.remove(live(), path)) version++;
+    }
+
+    /** Appends a copy of a list's last element; a container's Items take stacks in free slots through DataList. */
+    @Override public void grow(List<Object> path) {
+        if (permitted && tags.grow(live(), path)) version++;
+    }
+
+    // ---- DataList.Target: the block entity tag's rows ---------------------------------------------------------
+
+    /** The tag's rows take edits with permission level 2, the server's tag known, and no apply running. */
+    @Override public boolean editable() { return permitted && tagReady() && apply == null; }
+
+    @Override public boolean touched(String top) { return tags.touched(top); }
+
+    @Override public void set(List<Object> path, NbtElement value) { setValue(path, value); }
+
+    @Override public void add(List<Object> path, NbtElement element) {
+        if (permitted && tags.add(live(), path, element)) version++;
+    }
+
+    /** The main hand's stack: the panel sits over the world, with no container screen and so no stack on the mouse. */
+    @Override public @Nullable NbtCompound held() {
+        var player = MinecraftClient.getInstance().player;
+        var stack = player == null ? ItemStack.EMPTY : player.getMainHandStack();
+        return stack.isEmpty() ? null : stack.writeNbt(new NbtCompound());
+    }
+
+    /** A stack from hand at path, keeping the slot of the one it replaces; sent at once when now. */
+    @Override public void fill(List<Object> path, boolean now) {
+        var stack = held();
+        if (!permitted) return;
+        if (stack == null) { say(true, DataList.t("fill_none")); return; }
+        setValue(path, TagEdits.keepSlot(stack, value(path)));
+        if (now) applyEdits();
+    }
+
+    @Override public void clear(List<Object> path, boolean now) {
+        if (!permitted) return;
+        setValue(path, new NbtCompound());
+        if (now) applyEdits();
+    }
+
+    @Override public void revert(String top) {
+        if (!permitted) return;
+        tags.revert(top);
         version++;
     }
 
-    void remove(List<Object> path) {
-        if (!permitted || path.isEmpty() || !(path.get(0) instanceof String top)) return;
-        if (path.size() == 1) {
-            set.remove(top);
-            if (nbt != null && nbt.contains(top)) removed.add(top);
-        } else {
-            var parent = container(path);
-            Object last = path.get(path.size() - 1);
-            if (parent instanceof NbtCompound c && last instanceof String k) c.remove(k);
-            else if (parent instanceof NbtList l && last instanceof Integer i && i >= 0 && i < l.size()) l.remove((int) i);
-            else return;
-        }
-        untouch(top);
+    /** The shown block's own inventory decides how many slots its top-level Items has (half of a double chest). */
+    @Override public int @Nullable [] slots(List<Object> path, DataSchema.Type t) {
+        int room = path.size() == 1 && "Items".equals(path.get(0)) ? slotRoom() : -1;
+        return room > 0 ? new int[] {0, room} : DataList.Target.super.slots(path, t);
+    }
+
+    @Override public void apply() { applyEdits(); }
+
+    @Override public void say(boolean bad, Text text) {
+        note = text;
+        noteBad = bad;
         version++;
     }
 
-    /** Appends a copy of a list's last element, the only kind of element the list is sure to take. */
-    void grow(List<Object> path) {
-        if (!permitted || path.isEmpty() || !(path.get(0) instanceof String top)) return;
-        NbtElement list = path.size() == 1 ? editable(top) : child(container(path), path.get(path.size() - 1));
-        if (!(list instanceof NbtList l) || l.isEmpty()) return;
-        l.add(l.get(l.size() - 1).copy());
-        untouch(top);
-        version++;
+    /** What the edited block's block entity can hold: by the class the live one has, or the edited block makes. */
+    DataSchema.Shape shape() {
+        var s = effectiveState();
+        if (s == null || !s.hasBlockEntity()) return DataSchema.Shape.EMPTY;
+        BlockEntity be = block == null && world != null && pos != null ? world.getBlockEntity(pos) : null;
+        Class<?> type = be != null ? be.getClass() : DataSchema.blockEntityClass(s.getBlock());
+        return type == null ? DataSchema.Shape.EMPTY : DataSchema.blockEntity(type);
+    }
+
+    /**
+     * How many slots the shown block's top-level Items list addresses: the inventory size (this half alone for a
+     * double chest, as Items holds only this half) or 4 for a campfire. -1 when Items has no slots here, or while
+     * the block is being changed to another one (the new block's slots are not known).
+     */
+    int slotRoom() {
+        if (world == null || pos == null || state == null || block != null) return -1;
+        BlockEntity be = world.getBlockEntity(pos);
+        if (be instanceof Inventory inv) return inv.size();
+        if (be instanceof CampfireBlockEntity) return 4;
+        return -1;
     }
 
     /** Replaces every edit with what turns the live block into `to` (the raw text, Restore). */
@@ -463,16 +509,11 @@ public final class BlockDataSession {
         if (!permitted || state == null) return;
         block = null;
         props.clear();
-        set.clear();
-        removed.clear();
+        tags.clear();
         if (to.getBlock() != state.getBlock()) block = to.getBlock();
         var base = effectiveState();
         for (Property<?> p : to.getProperties()) if (base != null && base.contains(p) && !name(base, p).equals(name(to, p))) props.put(p.getName(), name(to, p));
-        if (toNbt != null && to.hasBlockEntity()) {
-            var from = nbt == null ? new NbtCompound() : nbt;
-            for (String k : from.getKeys()) if (!toNbt.contains(k)) removed.add(k);
-            for (String k : toNbt.getKeys()) if (!Objects.equals(from.get(k), toNbt.get(k))) set.put(k, toNbt.get(k).copy());
-        }
+        if (toNbt != null && to.hasBlockEntity()) tags.replace(live(), toNbt);
         version++;
     }
 
@@ -483,46 +524,16 @@ public final class BlockDataSession {
         return e;
     }
 
-    /** The top-level key copied into the edits on its first change, so nested edits change the copy. */
-    private @Nullable NbtElement editable(String top) {
-        if (!set.containsKey(top)) {
-            NbtElement live = nbt == null ? null : nbt.get(top);
-            if (live == null) return null;
-            set.put(top, live.copy());
-            removed.remove(top);
-        }
-        return set.get(top);
-    }
-
-    /** The compound or list holding the last step of path, inside the edits. */
-    private @Nullable NbtElement container(List<Object> path) {
-        NbtElement e = editable((String) path.get(0));
-        for (int i = 1; i < path.size() - 1 && e != null; i++) e = child(e, path.get(i));
-        return e;
-    }
-
     private static @Nullable NbtElement child(@Nullable NbtElement e, Object step) {
         if (e instanceof NbtCompound c && step instanceof String k) return c.get(k);
         if (e instanceof NbtList l && step instanceof Integer i && i >= 0 && i < l.size()) return l.get(i);
         return null;
     }
 
-    /** A top-level key whose edited value equals the live one is no longer an edit. */
-    private void untouch(String top) {
-        if (nbt != null && set.containsKey(top) && Objects.equals(nbt.get(top), set.get(top))) set.remove(top);
-    }
-
-    /** After a fresh read: edits that now equal the live block (the player or the game made the same change) go. */
-    private void dropUnchanged() {
-        if (nbt == null) return;
-        set.keySet().removeIf(k -> Objects.equals(nbt.get(k), set.get(k)));
-        removed.removeIf(k -> !nbt.contains(k));
-    }
-
     // ---- apply ------------------------------------------------------------------------------------------------
 
     /** Whether Apply can start now; the panel greys its button otherwise. */
-    boolean canApply() {
+    @Override public boolean canApply() {
         return apply == null && permitted && state != null && dirty() && (!state.hasBlockEntity() || nbt != null);
     }
 

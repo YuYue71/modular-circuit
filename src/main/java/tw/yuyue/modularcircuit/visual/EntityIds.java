@@ -9,6 +9,7 @@ import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.Ownable;
 import net.minecraft.entity.Tameable;
+import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.entity.passive.AbstractHorseEntity;
 import net.minecraft.entity.passive.PassiveEntity;
@@ -33,6 +34,8 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
  * Entity info overlay: ids, owners, coordinates, hitbox outlines and distance-shaded tracers. An entity's label is a
  * stack of lines placed as one unit: the main line, then one compact coordinate line below it (LabelStack).
  * Labels of alike entities close together can share one (combine, LabelGroups); outlines and tracers stay per entity.
+ * The nearby census (a HUD line at the top left) counts every entity but the player this client holds within the radius by group,
+ * whatever the filter shows: a server sends only the entities it tracks for the player (items about 64 blocks away).
  * Owner names come from PlayerNames (uuid to name), ServerOwners (integrated server data) and ItemHolders (last
  * holder of a dropped item, inferred from where it appeared).
  * Depends on: Painter (label stacks, silhouettes, 1 px hairlines), LabelStack (line layout, short coordinates),
@@ -60,7 +63,7 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
     private final Setting<Boolean> mergeRange=bool("merge_range",false);
     private final Setting<String> only=choice("only","all","all","g0","g1","g2","g3");
     private final Setting<Boolean> names=bool("names",true), counts=bool("counts",true),
-            self=bool("self",true);
+            self=bool("self",true), nearby=bool("nearby",true);
     // Up to 512 (2.3): a vanilla server tracks players at most 512 blocks away, less with its view distance.
     private final Setting<Integer> radius=integer("radius",128,1,512);
     private static final int[] COLORS={0x75f3a6,0xffdc75,0x8ab8ff,0xff99cf};
@@ -78,12 +81,15 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
     /** Entity shown in the coordinate panel: under the crosshair, else closest to the view direction. */
     private Entity target;
     private final List<Tag> tags=new ArrayList<>();
+    /** Nearby census of the last tick, per census() group, and its total. */
+    private final int[] census=new int[6];
+    private int censusTotal;
     /** Top edge, in world units above the anchor, of the label stacks already drawn at each anchor block. */
     private final Map<BlockPos,Double> used=new HashMap<>();
 
     EntityIds() {
         ItemHolders.install();
-        options.addAll(List.of(filter,group,only,phase,mergeRange,names,counts,self,radius,combine,combineRadius,style,distance,
+        options.addAll(List.of(filter,group,only,phase,mergeRange,names,counts,self,nearby,radius,combine,combineRadius,style,distance,
                 owner,ownerLookup,coords,precision,panel,visible,tracers,tracerRange,tracerLimit,tracerFade,opacity,xray,background));
     }
     public String id() { return "entity_ids"; }
@@ -91,6 +97,8 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         tags.clear();
         used.clear();
         target=null;
+        Arrays.fill(census,0);
+        censusTotal=0;
         phases=Map.of();
         generation++;
         pending=false;
@@ -227,6 +235,8 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         PlayerNames.allowLookups(ownerLookup.get());
         PlayerNames.tick(client);
         tags.clear();
+        Arrays.fill(census,0);
+        censusTotal=0;
         var camera=client.gameRenderer.getCamera();
         int range=radius.get();
         double max=range*range;
@@ -242,7 +252,10 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
             tags.add(tag(client.player,text+details(client.player),0x82efff,eye,null));
         }
         for (var e:world.getOtherEntities(client.player, Box.of(camera.getPos(), 2*range, 2*range, 2*range))) {
-            if (e.isRemoved() || !accepts(e) || e.squaredDistanceTo(eye)>max) continue;
+            if (e.isRemoved() || e.squaredDistanceTo(eye)>max) continue;
+            census[census(e)]++;
+            censusTotal++;
+            if (!accepts(e)) continue;
             int id=e.getId();
             if (owner.get() && ServerOwners.relevant(e)) ownerIds.add(id);
             if (e instanceof ItemEntity drop) {
@@ -278,6 +291,27 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         if (tracers.get()) tags.sort(Comparator.comparingDouble(t->t.entity.squaredDistanceTo(eye)));
         target=coords.get().equals("off")?null:pick(client,camera,eye);
         requestPhases(client,requests);
+    }
+
+    /** Census groups, in display order: players, hostile, passive, other living things, dropped items, the rest. */
+    private static int census(Entity e) {
+        if (e instanceof PlayerEntity) return 0;
+        if (e instanceof Monster) return 1;
+        if (e instanceof PassiveEntity) return 2;
+        if (e instanceof LivingEntity && !(e instanceof ArmorStandEntity)) return 3;
+        if (e instanceof ItemEntity) return 4;
+        return 5;
+    }
+
+    /** The census line: the radius and total, then each group that has any. */
+    private String censusText() {
+        var text=new StringBuilder(I18n.translate("mc.feature.entity_ids.census",radius.get(),censusTotal));
+        String sep=": ";
+        for (int i=0;i<census.length;i++) if (census[i]>0) {
+            text.append(sep).append(I18n.translate("mc.feature.entity_ids.census."+i,census[i]));
+            sep=", ";
+        }
+        return text.toString();
     }
 
     /** The crosshair entity when the filter accepts it, else the listed entity closest to the view direction. */
@@ -365,6 +399,18 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         if (self.get() && accepts(client.player) && !client.gameRenderer.getCamera().isThirdPerson()) {
             ctx.drawTextWithShadow(client.textRenderer,"ID #"+client.player.getId(),6,6,0x82efff);
             top=18;
+        }
+        if (nearby.get()) {
+            // At the coordinate panel's 3/4 scale, cut to the screen; the coordinate panel on the left goes below it.
+            var font=client.textRenderer;
+            String line=font.trimToWidth(censusText(),(int)((ctx.getScaledWindowWidth()-12)/PANEL_SCALE));
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(6,top,0);
+            ctx.getMatrices().scale(PANEL_SCALE,PANEL_SCALE,1);
+            ctx.fill(-2,-2,font.getWidth(line)+2,9,0x90000000);
+            ctx.drawTextWithShadow(font,line,0,0,0xd8e6f0);
+            ctx.getMatrices().pop();
+            top+=10;
         }
         var e=target;
         if (e==null || e.isRemoved() || e.getWorld()!=client.world || coords.get().equals("off")) return;

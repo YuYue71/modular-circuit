@@ -69,6 +69,19 @@ public final class Shortcut {
         return !keys.isEmpty() && keys.stream().allMatch(KeybindMulti::isKeyDown);
     }
 
+    /**
+     * Whether every key of a stored binding ("LEFT_ALT", "LEFT_CONTROL,B") is held now, also over a screen, where
+     * MaLiLib runs no in-game shortcut; false when unbound or a name is unknown.
+     */
+    public static boolean held(String value) {
+        if (value == null || value.isBlank()) return false;
+        for (String name : value.split(",")) {
+            int code = KeyCodes.getKeyCodeFromName(name.trim());
+            if (code == KeyCodes.KEY_NONE || !KeybindMulti.isKeyDown(code)) return false;
+        }
+        return true;
+    }
+
     /** Keys held now besides the binding's own, mouse buttons included (MaLiLib codes, button n is -100 + n). */
     static List<Integer> held(List<Integer> own) {
         List<Integer> held = new ArrayList<>();

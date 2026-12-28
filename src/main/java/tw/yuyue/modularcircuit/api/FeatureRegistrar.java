@@ -20,4 +20,19 @@ public interface FeatureRegistrar {
      * null when unbound and for other registrars.
      */
     default String key(Feature feature) { return ""; }
+
+    /**
+     * Where the player moved a panel of a feature (the data editors), as {x, y} of its top left corner in GUI
+     * pixels; null for its own place, and always for other registrars.
+     */
+    default int[] place(String panel) { return null; }
+
+    /** Keeps a panel's place for later sessions; null puts it back in its own place. Nothing for other registrars. */
+    default void setPlace(String panel, int[] at) {}
+
+    /** The height the player pulled a panel to, in GUI pixels; 0 for its own height, and always for other registrars. */
+    default int height(String panel) { return 0; }
+
+    /** Keeps a panel's height for later sessions; 0 gives it back its own. Nothing for other registrars. */
+    default void setHeight(String panel, int height) {}
 }

@@ -8,9 +8,15 @@ import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.BlockView;
 
-/** Client-visible values. -2 omits a reading, -1 means the server owns the missing data. */
-final class Readings {
+/**
+ * Client-visible values. -2 omits a reading, -1 means the server owns the missing data.
+ * Public for the block data editor's read-only readings (delay, pistonStages, receives, received); the rest serves
+ * this package's overlays, signal path, scope and block highlight.
+ * Depends on: SignalAnalysis (levels), the mc.timing.* lang keys (timing text). Client thread only.
+ */
+public final class Readings {
     private static final Direction[] SIDES = Direction.values();
 
     private Readings() {}
@@ -34,12 +40,13 @@ final class Readings {
         return phase(extending ? "extend" : "retract", 3, units);
     }
 
-    static String pistonStages(String units) {
+    public static String pistonStages(String units) {
         return phase("move", 2, units) + " + " + phase("finish", 1, units);
     }
 
     // Nominal timings only. In particular, a pulse, a polling interval and a delay are different.
-    static String delay(BlockState state, String units) {
+    /** Units are "gt", "rt" or anything else for both; blank for a block without a timing. */
+    public static String delay(BlockState state, String units) {
         Block b = state.getBlock();
         if (b instanceof RepeaterBlock) return time(state.get(RepeaterBlock.DELAY) * 2, units);
         if (b instanceof ComparatorBlock || b instanceof RedstoneTorchBlock) return time(2, units);
@@ -76,6 +83,40 @@ final class Readings {
                 || b instanceof DoorBlock || b instanceof TrapdoorBlock || b instanceof FenceGateBlock
                 || b instanceof PoweredRailBlock || b == Blocks.REDSTONE_LAMP || b == Blocks.NOTE_BLOCK
                 || b == Blocks.HOPPER || b == Blocks.CRAFTER || b == Blocks.TNT || b == Blocks.BELL;
+    }
+
+    /** Whether received() reads this block: a mechanism, or a solid block that a neighbor can power. */
+    public static boolean receives(BlockView world, BlockPos pos, BlockState state) {
+        return inferred(state) || state.isSolidBlock(world, pos);
+    }
+
+    /**
+     * The strongest level a block takes from its neighbors. device: the block is a mechanism, which strong and weak
+     * power drive alike; strong (a solid block only) means a neighbor other than dust powers it strongly.
+     */
+    public record Received(int level, boolean strong, boolean device) {}
+
+    /**
+     * What a block takes from its neighbors, as vanilla reads it. A mechanism: what each neighbor emits into it (a
+     * piston not from its front), the way it decides to act. A solid block: the strong power each neighbor puts into
+     * it, dust pointing into it included, which is what a repeater, comparator or mechanism next to it reads from it;
+     * strong when a neighbor other than dust gives it, so it also powers dust. Unlike the power state overlay this
+     * replaced, what only emits weak power, such as a redstone block or a torch beside the block, does not count:
+     * vanilla gives the block nothing from it. Level -1 when a neighbor's output is unknown on this client. Only for a block receives() accepts.
+     */
+    public static Received received(ClientWorld world, BlockPos pos, BlockState state) {
+        boolean piston = state.getBlock() instanceof PistonBlock, device = inferred(state);
+        int level = 0;
+        boolean strong = false;
+        for (Direction side : SIDES) {
+            if (piston && side == state.get(PistonBlock.FACING)) continue;
+            var source = pos.offset(side);
+            // A conducting neighbor can drive a mechanism (emitted), but cannot energize another solid block (strong).
+            int value = device ? emitted(world, source, side) : strong(world, source, side);
+            level = max(level, value);
+            if (value > 0 && !world.getBlockState(source).isOf(Blocks.REDSTONE_WIRE)) strong = true;
+        }
+        return new Received(level, strong && !device, device);
     }
 
     static int signal(ClientWorld world, BlockPos pos, BlockState state) {

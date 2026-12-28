@@ -8,6 +8,8 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
 /**
  * Per-feature frame shape and color, shared by every Painter drawing for that feature (its layer).
  * Shapes tell features apart when colors repeat; the legend and solo mode read the same registry.
+ * The RGB color mode has an effect and a speed of its own per feature (rainbow); Visual style (OverlayStyle) can
+ * override the effect and scale the speed for all of them.
  */
 public final class FrameStyle {
     public enum Frame { FULL, DASHED, CORNERS, FILL, INSET }
@@ -20,6 +22,9 @@ public final class FrameStyle {
 
     final String layer;
     final Setting<String> frame, mode, color;
+    /** How the RGB colors change, and how fast in percent of the base pace (rainbow). Only read in RGB mode. */
+    final Setting<String> effect;
+    final Setting<Integer> speed;
     final Setting<Boolean> glow;
     /** 2.1: line width in percent of the default (Painter); the unified scale multiplies it (OverlayStyle.width). */
     final Setting<Integer> width;
@@ -32,6 +37,9 @@ public final class FrameStyle {
         mode = choice("color_mode", layer.equals("mining_trace") ? "rainbow" : "original", "original", "custom", "rainbow");
         glow = bool("glow", switch (layer) { case "light_overlay", "fluid_view", "mining_trace" -> true; default -> false; });
         color = Setting.color("frame_color", PALETTE[Math.floorMod(layer.hashCode(), PALETTE.length)]);
+        // The default keeps the look RGB had before it had effects.
+        effect = choice("rgb_effect", "flash", "flash", "smooth", "breathe", "strobe", "wave", "jump");
+        speed = integer("rgb_speed", 100, 10, 500);
         width = integer("line_width", 100, 25, 800);
         BY_LAYER.put(layer, this);
     }
@@ -46,7 +54,7 @@ public final class FrameStyle {
             default -> "full";
         };
         boolean framed = switch (layer) {
-            case "light_overlay", "sculk_view", "fluid_view", "trajectories" -> false;
+            case "light_overlay", "sculk_view", "fluid_view", "trajectories", "biome_view" -> false;
             default -> true;
         };
         return new FrameStyle(layer, initial, framed);
@@ -55,12 +63,15 @@ public final class FrameStyle {
     /** Null for overlays that only draw text. */
     static FrameStyle forOverlay(String id) {
         return switch (id) {
-            case "compass", "delay", "signal", "comparator", "tick_priority" -> null;
+            case "compass", "tick_priority" -> null;
             default -> create(id);
         };
     }
 
-    public List<Setting<?>> settings() { return frame == null ? List.of(mode, color, glow, width) : List.of(frame, mode, color, glow, width); }
+    public List<Setting<?>> settings() {
+        return frame == null ? List.of(mode, color, effect, speed, glow, width)
+                : List.of(frame, mode, color, effect, speed, glow, width);
+    }
 
     /** Line width in percent after the unified appearance scale. */
     int widthNow() { return OverlayStyle.width(width.get()); }
@@ -69,6 +80,9 @@ public final class FrameStyle {
     /** Color mode after the unified appearance override. */
     private String modeNow() { var m = OverlayStyle.colorMode(); return m != null ? m : mode.get(); }
     private String colorNow() { return OverlayStyle.colorMode() != null ? OverlayStyle.color() : color.get(); }
+    /** RGB effect and speed after the unified appearance override and scale. */
+    private String effectNow() { var e = OverlayStyle.rgbEffect(); return e != null ? e : effect.get(); }
+    private int speedNow() { return OverlayStyle.rgbSpeed(speed.get()); }
 
     /** Brighter core for glowing frames: a third of the way toward white. */
     static int core(int rgb) {
@@ -95,17 +109,40 @@ public final class FrameStyle {
         lastRgb = rgb;
         return switch (modeNow()) {
             case "custom" -> parse(colorNow(), rgb);
-            case "rainbow" -> rainbow(phase);
+            case "rainbow" -> rainbow(phase, effectNow(), speedNow(), System.currentTimeMillis());
             default -> rgb;
         };
     }
 
-    /** Hue cycles every two seconds and brightness pulses, so a rainbow frame reads as flashing. */
-    static int rainbow(double phase) {
-        long now = System.currentTimeMillis();
-        float hue = (float) ((now % 2000) / 2000.0 + phase * .03) % 1f;
-        if (hue < 0) hue += 1;
-        float value = .72f + .28f * (float) Math.sin(now / 140.0);
+    /**
+     * The RGB color at time now (ms). Phase is x + y + z of the shape in blocks: it spreads the colors over space so
+     * neighbors differ. Speed is in percent of the base pace and shortens or stretches every period of the effect.
+     * flash: the hue goes round every two seconds and the brightness pulses quickly (the look before effects);
+     * smooth: the same round at full brightness; breathe: a slower round while the brightness fades out and in;
+     * strobe: one new color per beat for everything, lit for half the beat and nearly dark for the rest;
+     * wave: tighter colors over space with a bright band rolling through them; jump: steps through seven colors.
+     */
+    static int rainbow(double phase, String effect, int speed, long now) {
+        // Risk: the scaled clock is the wall clock times the speed, so changing the speed jumps the colors once.
+        double t = now * (speed / 100.0);
+        double hue, value;
+        switch (effect) {
+            case "smooth" -> { hue = cycle(t, 2000) + phase * .03; value = 1; }
+            case "breathe" -> { hue = cycle(t, 6000) + phase * .03; value = .12 + .88 * (.5 - .5 * Math.cos(2 * Math.PI * cycle(t, 2400))); }
+            case "strobe" -> { hue = Math.floor(t / 500) * .618034 + phase * .01; value = cycle(t, 500) < .5 ? 1 : .1; }
+            case "wave" -> { hue = cycle(t, 2000) + phase * .12; value = .45 + .55 * (.5 + .5 * Math.sin(2 * Math.PI * (cycle(t, 1500) - phase / 10))); }
+            case "jump" -> { hue = Math.floor(t / 400 + phase * .21) / 7; value = 1; }
+            default -> { hue = cycle(t, 2000) + phase * .03; value = .72 + .28 * Math.sin(t / 140.0); }
+        }
+        return hsv(hue, (float) value);
+    }
+
+    /** Where t is within its period, 0 to 1. t is a scaled clock, never negative. */
+    private static double cycle(double t, double period) { return t % period / period; }
+
+    /** Full saturation color of hue (any real number, wrapped into 0-1) at brightness value. */
+    private static int hsv(double hueTurns, float value) {
+        float hue = (float) (hueTurns - Math.floor(hueTurns));
         float h = hue * 6, f = h - (int) h, q = value * (1 - f), t = value * f;
         float r, g, b;
         switch ((int) h % 6) {
@@ -127,7 +164,7 @@ public final class FrameStyle {
     int sample() {
         return switch (modeNow()) {
             case "custom" -> parse(colorNow(), lastRgb);
-            case "rainbow" -> rainbow(0);
+            case "rainbow" -> rainbow(0, effectNow(), speedNow(), System.currentTimeMillis());
             default -> lastRgb;
         };
     }

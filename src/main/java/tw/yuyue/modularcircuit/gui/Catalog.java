@@ -5,57 +5,59 @@ import tw.yuyue.modularcircuit.api.Feature;
 
 /**
  * Presentation map for the settings screen: a few broad tabs, each a flat list.
- * Broad names (redstone, display, features, movement, combat, general) keep every feature where a player
- * would guess it; related features stay adjacent through ORDER, separated only by a small gap, with no nested
- * folding. Ids, saved settings and hotkeys stay on the features; this only decides where a feature is shown.
- * A feature missing here falls back to its own category(), so third-party features still appear.
- * Depends on: api.Feature. Used by: ModularCircuitScreen.
+ * The tabs follow a classification the user drew up with the players of the private servers the mod serves
+ * (user decision): visual information, assist features, vanilla fixes, tools, general, and cheats. Related features
+ * stay adjacent through ORDER, separated only by a small gap, with no nested folding. Ids, saved settings and hotkeys
+ * stay on the features, so moving a feature between tabs changes nothing a player saved; this only decides where a
+ * feature is shown. A feature missing here falls back to its own category(), so third-party features still appear.
+ * Depends on: api.Feature. Used by: ModularCircuitScreen, SettingRows.
  */
 public final class Catalog {
     private Catalog() {}
 
     /** Tab order. */
-    public static final List<String> CATEGORIES = List.of("redstone", "display", "features", "movement", "combat", "general");
+    public static final List<String> CATEGORIES = List.of("visual", "assist", "fixes", "tools", "general", "cheat");
 
-    /** Display order per tab; each inner list is a run of related features drawn without a gap. */
+    /**
+     * Display order per tab; each inner list is a run of related features drawn without a gap. Children (parentId)
+     * show under their parent wherever they are listed; they are listed after it to keep their own order.
+     */
     private static final Map<String, List<List<String>>> ORDER = new LinkedHashMap<>();
     static {
-        ORDER.put("redstone", List.of(
-                List.of("signal_path", "tick_priority", "piston_preview", "update_range"),
-                List.of("visual_mode", "signal", "power", "qc", "comparator", "delay"),
-                List.of("event_notify", "event_view", "scope"),
-                List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator", "pearl_calculator",
-                        "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map"),
-                List.of("block_data_editor")));
-        ORDER.put("display", List.of(
-                List.of("overlay_style", "overlay_legend", "overlay_solo"),
-                List.of("block_highlight", "selective_render", "compass", "marker", "marker_place"),
+        ORDER.put("visual", List.of(
+                List.of("visual_mode", "signal_path", "tick_priority", "piston_preview", "update_range", "qc"),
+                List.of("block_data_editor", "entity_data_editor", "item_data_editor"),
+                List.of("overlay_legend", "overlay_solo", "block_highlight", "selective_render", "compass", "marker", "marker_place"),
                 List.of("light_overlay", "sculk_view", "fluid_view", "structure_scan"),
                 List.of("trajectories", "gravity_preview", "explosion_preview", "motion_vectors"),
-                List.of("entity_ids", "item_info", "item_highlight", "container_search"),
-                List.of("fullbright", "no_render", "boss_stack", "name_protect", "sound_filter", "portals"),
-                List.of("freecam")));
-        ORDER.put("features", List.of(
-                List.of("no_interact", "mining_trace", "liquid_interact", "rotation_lock", "enderman_look"),
+                List.of("entity_ids", "item_info", "item_highlight", "biome_view")));
+        ORDER.put("assist", List.of(
+                List.of("mining_trace", "safe_walk", "auto_mount", "liquid_interact", "rotation_lock", "enderman_look"),
                 List.of("auto_totem", "offhand_swap", "chest_swap", "auto_elytra"),
-                List.of("block_sync", "air_place", "scaffold", "fast_use", "reach", "ghost_hand"),
-                List.of("speed_mine", "insta_mine", "vein_miner"),
+                List.of("air_place", "insta_mine", "vein_miner"),
                 List.of("liquid_filler", "spawn_proofer", "auto_sign", "book_bot", "auto_nametag"),
-                List.of("auto_fish", "notebot", "anti_hunger", "potion_saver")));
-        ORDER.put("movement", List.of(
-                List.of("flight", "elytra_cruise", "trident_boost", "dry_riptide"),
-                List.of("no_fall", "safe_walk", "velocity"),
-                List.of("speed", "spider", "step", "auto_mount", "high_jump", "water_walk"),
-                List.of("no_slow", "fluid_free", "blink")));
-        ORDER.put("combat", List.of(
-                List.of("hitboxes", "kill_aura", "criticals"),
-                List.of("bow_aimbot"),
-                List.of("crystal_aura", "bed_aura", "anchor_aura")));
+                List.of("auto_fish", "notebot"),
+                List.of("container_search", "freecam")));
+        ORDER.put("fixes", List.of(
+                List.of("no_interact", "dry_riptide", "block_sync"),
+                List.of("boss_stack", "name_protect", "sound_filter", "no_render", "fullbright", "portals", "note_keep_pitch")));
+        ORDER.put("tools", List.of(
+                List.of("scope", "event_notify", "event_view"),
+                List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator", "pearl_calculator",
+                        "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map")));
         ORDER.put("general", List.of(
-                List.of("quick_panel"),
-                List.of("command_keys", "command_wheel", "sequence_replay"),
-                List.of("auto_reconnect", "auto_log", "anti_afk"),
-                List.of("tick_monitor", "connection_diag", "perf_monitor", "client_timer")));
+                List.of("quick_panel", "quick_panel_cursor"),
+                List.of("command_keys", "command_wheel"),
+                List.of("auto_reconnect", "anti_afk"),
+                List.of("tick_monitor", "connection_diag", "perf_monitor"),
+                List.of("overlay_style")));
+        ORDER.put("cheat", List.of(
+                List.of("client_timer", "sequence_replay", "auto_log"),
+                List.of("hitboxes", "kill_aura", "criticals", "bow_aimbot", "crystal_aura", "bed_aura", "anchor_aura"),
+                List.of("flight", "elytra_cruise", "trident_boost", "no_fall", "velocity", "speed", "high_jump", "spider", "step",
+                        "water_walk", "no_slow", "fluid_free", "blink"),
+                List.of("scaffold", "fast_use", "reach", "ghost_hand", "speed_mine"),
+                List.of("anti_hunger", "potion_saver")));
     }
 
     private static final Map<String, String> CATEGORY = new HashMap<>();
@@ -77,21 +79,31 @@ public final class Catalog {
         if (!parent.isEmpty() && byId.containsKey(parent)) return category(byId.get(parent), byId);
         String known = CATEGORY.get(f.id());
         if (known != null) return known;
-        // Fallback for features not in ORDER (third-party): category first, then subcategory.
+        // Fallback for features not in ORDER (third-party): category first, then subcategory. Combat and movement
+        // features go with the cheats, which is where a player looks for them.
         String sub = switch (f.subcategory()) {
-            case "combat" -> "combat";
-            case "movement" -> "movement";
-            case "display" -> "display";
-            case "building", "inventory", "player" -> "features";
+            case "combat", "movement" -> "cheat";
+            case "display" -> "visual";
+            case "building", "inventory", "player" -> "assist";
             default -> "";
         };
         return switch (f.category()) {
-            case "visual" -> "display";
-            case "tools" -> "redstone";
-            case "features", "fixes" -> sub.isEmpty() ? "features" : sub;
+            case "visual" -> "visual";
+            case "tools" -> "tools";
+            case "fixes" -> sub.isEmpty() ? "fixes" : sub;
+            case "features" -> sub.isEmpty() ? "assist" : sub;
             default -> sub.isEmpty() ? "general" : sub;
         };
     }
+
+    /** The tab the cheat restriction hides. */
+    public static final String CHEAT = "cheat";
+
+    /**
+     * Whether a feature sits in the cheat tab, children with their parent: the one source of what the cheat
+     * restriction holds back (ModularCircuit hands it to FeatureManager).
+     */
+    public static boolean cheat(Feature f, Map<String, Feature> byId) { return CHEAT.equals(category(f, byId)); }
 
     /** Sort key inside a tab; unknown features go last in registration order. */
     public static int order(Feature f) { int[] p = POSITION.get(f.id()); return p == null ? Integer.MAX_VALUE : p[0]; }

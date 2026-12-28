@@ -19,24 +19,32 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
  *   typed coordinates) and outlining it in the world; play goes on as usual.
  * - Editing takes the mod's one cursor key, Cursor mode (ClickGui's quick_panel_cursor, user decision: no key per
  *   feature): this feature adds its panel as a CursorLayer, so the cursor screen brings it up with the quick panels.
+ *   Under the cursor key its title row drags the panel anywhere and its bottom edge pulls it longer, both kept for
+ *   later sessions; a right click on either puts it back (PanelPlace).
+ * - Send at once (live, on by default, user decision: all three data editors can send without Apply): a switch, a
+ *   cycler, a button, a pick or Enter sends every waiting edit.
  * Setting names: state properties and tag keys are shown in the game's language where the lang files name them
  * (mc.ui.block_data.key.*), values never; the switch shows the raw names instead.
- * Cheat tier VANILLA: everything goes through vanilla commands the server checks (CheatTier's default), and what a
- * player without permission sees is what the server sends them or their own world holds.
- * No default key. Depends on: BlockDataSession, BlockDataPanel, gui.ClickGui (cursor key, layers),
+ * Not a cheat: everything goes through vanilla commands the server checks, and what a player without permission
+ * sees is what the server sends them or their own world holds.
+ * No default key. Depends on: BlockDataSession, BlockDataPanel, PanelPlace, gui.ClickGui (cursor key, layers),
  * visual.BlockOutline. Registered by Features.
  */
 public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldRenderer {
     private final Setting<Integer> reach = integer("reach", 32, 4, 64), width = integer("width", 230, 150, 400),
             opacity = integer("opacity", 85, 30, 100);
     private final Setting<String> side = choice("side", "right", "right", "left");
-    private final Setting<Boolean> names = bool("translate_keys", true);
-    private final List<Setting<?>> settings = List.of(reach, width, opacity, side, names);
+    private final Setting<Boolean> names = bool("translate_keys", true), live = bool("live", true);
+    private final List<Setting<?>> settings = List.of(reach, width, opacity, side, names, live);
     private final BlockDataSession session = BlockDataSession.INSTANCE;
     private final FeatureRegistrar registrar;
+    private final PanelPlace place;
     private BlockDataPanel panel;
 
-    private BlockDataEditor(FeatureRegistrar registrar) { this.registrar = registrar; }
+    private BlockDataEditor(FeatureRegistrar registrar) {
+        this.registrar = registrar;
+        place = new PanelPlace(registrar, id());
+    }
 
     /**
      * Made on first use, on the render thread: the panel's text fields keep the game's font, which does not exist
@@ -44,7 +52,7 @@ public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldR
      */
     private BlockDataPanel panel() {
         if (panel == null)
-            panel = new BlockDataPanel(session, width::get, opacity::get, reach::get, () -> side.get().equals("left"), names::get, () -> {
+            panel = new BlockDataPanel(session, width::get, opacity::get, reach::get, () -> side.get().equals("left"), names::get, live::get, () -> {
                 var key = ClickGui.cursor();
                 return key == null ? "" : registrar.key(key);
             });
@@ -63,7 +71,7 @@ public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldR
     public List<Setting<?>> settings() { return settings; }
 
     /**
-     * Off, paused (another world object, the master switch, a locked tier) or left: the session forgets the block,
+     * Off, paused (another world object, the master switch) or left: the session forgets the block,
      * the unsent edits and what Restore would put back, and the panel lets go of the keyboard. An open cursor
      * screen stays for the quick panels; the layer leaves it with this feature.
      */
@@ -79,7 +87,7 @@ public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldR
         var client = MinecraftClient.getInstance();
         if (client.options.hudHidden || client.player == null || ClickGui.cursorOpen()) return;
         var p = panel();
-        p.layout(ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight());
+        p.layout(ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight(), place);
         p.render(ctx, -1, -1, false);
     }
 
@@ -93,12 +101,37 @@ public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldR
     /** The panel under the cursor key, while this feature is on; the crosshair target stays put while it is open. */
     private final class Layer implements CursorLayer {
         @Override public boolean shown() { return registrar.enabled(BlockDataEditor.this) && MinecraftClient.getInstance().player != null; }
-        @Override public void layout(int w, int h) { panel().layout(w, h); }
+        @Override public void layout(int w, int h) { panel().layout(w, h, place); }
         @Override public void render(DrawContext ctx, int mx, int my) { panel().render(ctx, mx, my, true); }
-        @Override public boolean press(double mx, double my, int button) { return panel().press(mx, my, button); }
+        /**
+         * The bottom edge pulls the panel (left) or gives it back its own height (right), the title row moves it or
+         * puts it back; the rest goes to the panel.
+         */
+        @Override public boolean press(double mx, double my, int button) {
+            var p = panel();
+            if (p.grip(mx, my) && (button == 0 || button == 1)) {
+                p.closed();
+                place.pressEdge(my, button, p.y, p.h);
+                return true;
+            }
+            if (p.head(mx, my) && (button == 0 || button == 1)) {
+                p.closed();
+                place.press(mx, my, button, p.x, p.y);
+                return true;
+            }
+            return p.press(mx, my, button);
+        }
         @Override public void pressedElsewhere() { panel().closed(); }
-        @Override public void drag(double mx, double my, int button) { panel().drag(mx, my, button); }
-        @Override public void release(double mx, double my, int button) { panel().release(mx, my, button); }
+        @Override public void drag(double mx, double my, int button) {
+            if (place.moving()) place.drag(mx, my);
+            else if (place.sizing()) place.pull(my, panel().y);
+            else panel().drag(mx, my, button);
+        }
+        @Override public void release(double mx, double my, int button) {
+            if (place.moving()) place.release(panel().x, panel().y);
+            else if (place.sizing()) place.endPull(panel().h);
+            else panel().release(mx, my, button);
+        }
         @Override public boolean scroll(double mx, double my, double amount, boolean shift) { return panel().scroll(mx, my, amount, shift); }
         @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) { return panel().keyPressed(keyCode, scanCode, modifiers); }
         @Override public boolean charTyped(char chr, int modifiers) { return panel().charTyped(chr, modifiers); }
@@ -106,6 +139,7 @@ public final class BlockDataEditor implements ToggleFeature, HudRenderer, WorldR
         @Override public void opened() { session.screenOpen = true; }
         @Override public void closed() {
             session.screenOpen = false;
+            place.cancel();
             panel().closed();
         }
     }

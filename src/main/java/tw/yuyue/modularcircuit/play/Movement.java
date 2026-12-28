@@ -49,8 +49,9 @@ public final class Movement {
             if (p != MinecraftClient.getInstance().player) return;
             var d = dry;
             boolean dryLaunch = d != null && !p.isTouchingWaterOrRain();
-            // A launch this mod made possible or stronger lands harder than vanilla: protect until the player is down.
-            if (dryLaunch || boost != null && boost.factor.get() != 1) Safety.untilLanding();
+            // A launch this mod made stronger lands harder than vanilla: protect until the player is down. A launch
+            // without water gets no protection (user decision); it is no stronger than one in rain.
+            if (boost != null && boost.factor.get() != 1) Safety.untilLanding();
             // The cooldown is milliseconds; the item cooldown counts game ticks, rounded up so it never ends early.
             if (dryLaunch && d.cooldown.get() > 0) p.getItemCooldownManager().set(Items.TRIDENT, (d.cooldown.get() + 49) / 50);
         };

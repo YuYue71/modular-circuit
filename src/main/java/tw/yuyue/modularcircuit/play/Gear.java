@@ -193,7 +193,9 @@ public final class Gear {
 
     /**
      * Jump in mid-air: put on the elytra and start gliding. Landing puts the chestplate back
-     * into the chest slot, but only after a swap this feature made.
+     * into the chest slot, but only after a swap this feature made. Listed under Elytra / chestplate swap (user
+     * decision: one entry for both); it stays a switch of its own beside that one-shot action, so its key keeps its
+     * meaning.
      */
     static final class AutoElytra implements ToggleFeature {
         private final Setting<Boolean> back = bool("return_on_land", true);
@@ -202,6 +204,7 @@ public final class Gear {
         private int swappedSlot = -1, wait;
         public String id() { return "auto_elytra"; }
         public String category() { return "other"; }
+        public String parentId() { return "chest_swap"; }
         public String subcategory() { return "movement"; }
         public boolean requiresWorld() { return true; }
         public List<Setting<?>> settings() { return List.of(back, fall); }

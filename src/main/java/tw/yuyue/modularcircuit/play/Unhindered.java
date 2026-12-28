@@ -86,6 +86,8 @@ public final class Unhindered {
         r.register(new NoSlow());
         r.register(new FluidFree());
         r.register(blink = new Blink());
+        // A blink under way finishes even when the cheat restriction withholds Blink meanwhile: it lasts at most about
+        // 11 ticks, and cutting its plan would leave the client at the end with the server partway, a pull back.
         ClientTickEvents.START_CLIENT_TICK.register(client -> { if (blink != null) blink.step(client); });
     }
 

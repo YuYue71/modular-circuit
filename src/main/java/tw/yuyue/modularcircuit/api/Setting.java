@@ -130,7 +130,8 @@ public final class Setting<T> {
     }
 
     private static final java.util.Set<String> APPEARANCE = java.util.Set.of("opacity", "xray", "background", "frame",
-            "color_mode", "frame_color", "glow", "tint", "alpha", "local_opacity", "local_background", "local_xray");
+            "color_mode", "frame_color", "rgb_effect", "rgb_speed", "glow", "tint", "alpha", "local_opacity", "local_background",
+            "local_xray");
     public String section() {
         if (!section.isEmpty()) return section;
         return APPEARANCE.contains(id) ? "appearance" : "general";

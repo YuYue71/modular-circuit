@@ -42,9 +42,10 @@ public final class FeatureManager implements FeatureRegistrar {
         return keySet(a).equals(keySet(b));
     }
 
+    /** Whether another shortcut uses this key. A feature the cheat restriction withholds counts as absent. */
     public boolean conflict(Feature except, String key) {
         return sameKeys(menuKey,key) || sameKeys(masterKey,key) || usedByCommand(key)
-                || registry.values().stream().anyMatch(other -> other != except && sameKeys(key(other),key));
+                || registry.values().stream().anyMatch(other -> other != except && !withheld(other) && sameKeys(key(other),key));
     }
 
     /**
@@ -60,7 +61,7 @@ public final class FeatureManager implements FeatureRegistrar {
             return keys.size() > own.size() && keys.containsAll(own);
         };
         return longer.test(menuKey) || longer.test(masterKey) || commandKeys.get().stream().anyMatch(longer)
-                || registry.values().stream().anyMatch(f -> longer.test(key(f)));
+                || registry.values().stream().anyMatch(f -> !withheld(f) && longer.test(key(f)));
     }
 
     public String mode(Feature f) { return modes.get(f.id()); }
@@ -71,7 +72,6 @@ public final class FeatureManager implements FeatureRegistrar {
         changed();
     }
     public void hold(Feature f) {
-        if (master && !unlocked(f)) { lockedNotice.accept(f); return; }
         if (allowed(f) && f instanceof ContinuousFeature && held.add(f.id())) sync(f);
     }
 
@@ -180,6 +180,26 @@ public final class FeatureManager implements FeatureRegistrar {
         changed();
     }
 
+    /** Places the player gave the data editors' panels by dragging them, stored in general.editorPlaces. */
+    private final Map<String, int[]> places = new HashMap<>();
+    @Override public int[] place(String panel) {
+        int[] at = places.get(panel);
+        return at == null ? null : at.clone();
+    }
+    @Override public void setPlace(String panel, int[] at) {
+        if (at == null ? places.remove(panel) == null : Arrays.equals(places.put(panel, new int[] {at[0], at[1]}), at)) return;
+        changed();
+    }
+
+    /** Heights the player gave the data editors' panels by pulling their bottom edge, stored in general.editorHeights. */
+    private final Map<String, Integer> heights = new HashMap<>();
+    @Override public int height(String panel) { return heights.getOrDefault(panel, 0); }
+    @Override public void setHeight(String panel, int height) {
+        Integer before = height <= 0 ? heights.remove(panel) : heights.put(panel, height);
+        if (before == null ? height <= 0 : before == height) return;
+        changed();
+    }
+
     /** Reads one panel's ids, skipping malformed ones and ids already in an earlier panel. */
     private void readPins(JsonElement list, int panel) {
         if (!(list instanceof JsonArray array)) return;
@@ -215,28 +235,6 @@ public final class FeatureManager implements FeatureRegistrar {
     private final Setting<Boolean> uiRainbow = Setting.bool("rainbow", false);
     public List<Setting<?>> uiSettings() { return List.of(uiBrightness, uiAccent, uiRainbow); }
 
-    /**
-     * Cheat tier locks (2.3), stored in general.unlockInfo and general.unlockAction; both unlocked by default. A locked
-     * tier works like the master switch for its features: their on/off choice is kept, they just do not run, and
-     * their keys do nothing. Kept as settings so the General tab shows them with the shared rows; tick() notices a
-     * change and re-syncs, whoever made it.
-     */
-    private final Setting<Boolean> unlockInfo = Setting.bool("unlock_info", true);
-    private final Setting<Boolean> unlockAction = Setting.bool("unlock_action", true);
-    private boolean syncedInfo = true, syncedAction = true;
-    private Consumer<Feature> lockedNotice = f -> {};
-    public List<Setting<?>> tierSettings() { return List.of(unlockInfo, unlockAction); }
-    /** Told when a key or a click asks for a feature of a locked tier, so the player learns why nothing happens. */
-    public void setLockedNotice(Consumer<Feature> notice) { lockedNotice = Objects.requireNonNull(notice); }
-    /** Tier of a feature; a child takes its parent's. */
-    public CheatTier tier(Feature f) { return CheatTier.of(f.parentId().isEmpty() ? f.id() : f.parentId()); }
-    public boolean unlocked(Feature f) {
-        return switch (tier(f)) {
-            case INFO -> unlockInfo.get();
-            case ACTION -> unlockAction.get();
-            case VANILLA -> true;
-        };
-    }
     public int uiBrightness() { return uiBrightness.get(); }
     public String uiAccent() { return uiAccent.get(); }
     public boolean uiRainbow() { return uiRainbow.get(); }
@@ -284,11 +282,47 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     private boolean allowed(Feature f) {
-        return master && unlocked(f) && (!f.requiresWorld() || inWorld);
+        return master && (!f.requiresWorld() || inWorld) && !withheld(f);
+    }
+
+    /*
+     * Cheat restriction (user decision, drawn up with the players of the private servers): below permission level 2
+     * the cheat tab's features are withheld, paused as the master switch pauses them, their switches and keys kept,
+     * and a key on one does nothing. Level 2 or higher (user decision) shows them, and the chat command turns the
+     * restriction off for good (saved in general.cheatRestrictions). Which features count comes from the client
+     * (Catalog, the one source); none count until it is set, so tests and other callers see no change.
+     */
+    private boolean cheatRestrictions = true, permitted;
+    private Predicate<Feature> cheat = f -> false;
+    public void setCheatTest(Predicate<Feature> test) { cheat = Objects.requireNonNull(test); }
+    public boolean cheatRestrictions() { return cheatRestrictions; }
+    public void setCheatRestrictions(boolean state) {
+        if (cheatRestrictions == state) return;
+        cheatRestrictions = state;
+        regate();
+        changed();
+    }
+    /** Whether the player holds permission level 2 or higher; false without a world. Set every client tick. */
+    public void setPermitted(boolean state) {
+        if (permitted == state) return;
+        permitted = state;
+        regate();
+    }
+    /** Whether the cheat tab is hidden: the restriction is on and the player is below permission level 2. */
+    public boolean cheatsHidden() { return cheatRestrictions && !permitted; }
+    /** Whether the cheat restriction holds this feature back. */
+    public boolean withheld(Feature f) { return cheatsHidden() && cheat.test(f); }
+    /** A change of restriction or permission: held keys of withheld features let go, every feature resyncs. */
+    private void regate() {
+        inputEpoch++;
+        held.removeIf(id -> {
+            Feature f = registry.get(id);
+            return f != null && withheld(f);
+        });
+        registry.values().forEach(this::sync);
     }
 
     public void trigger(Feature f) {
-        if (master && !unlocked(f)) { lockedNotice.accept(f); return; }
         if (!allowed(f)) return;
         if (f instanceof ActionFeature a) {
             try {
@@ -338,11 +372,6 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     public void tick(boolean worldPresent) {
-        if (unlockInfo.get() != syncedInfo || unlockAction.get() != syncedAction) {
-            syncedInfo = unlockInfo.get();
-            syncedAction = unlockAction.get();
-            registry.values().forEach(this::sync);
-        }
         if (inWorld != worldPresent) {
             if (!worldPresent) leaveWorld();
             else {
@@ -504,13 +533,10 @@ public final class FeatureManager implements FeatureRegistrar {
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         uiBlur = bool(general, "uiBlur", true);
+        cheatRestrictions = bool(general, "cheatRestrictions", true);
         read(general, "uiBrightness", uiBrightness);
         read(general, "uiAccent", uiAccent);
         read(general, "uiRainbow", uiRainbow);
-        read(general, "unlockInfo", unlockInfo);
-        read(general, "unlockAction", unlockAction);
-        syncedInfo = unlockInfo.get();
-        syncedAction = unlockAction.get();
         if (general.get("quickPanels") instanceof JsonArray panels) {
             for (int i = 0; i < PANELS && i < panels.size(); i++) {
                 if (!(panels.get(i) instanceof JsonObject panel)) continue;
@@ -521,6 +547,19 @@ public final class FeatureManager implements FeatureRegistrar {
             // Builds of 2.2 before multiple panels kept one list in general.pins and its place in general.quickPanel.
             readPins(general.get("pins"), 0);
             readPanel(child(general, "quickPanel"), 0);
+        }
+        if (general.get("editorPlaces") instanceof JsonObject saved) {
+            for (var e : saved.entrySet()) {
+                if (!(e.getValue() instanceof JsonObject at)) continue;
+                Double px = number(at, "x"), py = number(at, "y");
+                if (px != null && py != null && px >= 0 && py >= 0) places.put(e.getKey(), new int[] {px.intValue(), py.intValue()});
+            }
+        }
+        if (general.get("editorHeights") instanceof JsonObject saved) {
+            for (var e : saved.entrySet()) {
+                if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber() && e.getValue().getAsInt() > 0)
+                    heights.put(e.getKey(), e.getValue().getAsInt());
+            }
         }
         JsonObject entries = child(data, "features");
         if (registry.containsKey("visual_mode") && entries.get("visual_mode") instanceof JsonObject overlay) {
@@ -602,11 +641,13 @@ public final class FeatureManager implements FeatureRegistrar {
         general.addProperty("openMenu", menuKey);
         general.addProperty("masterKey", masterKey);
         general.addProperty("uiBlur", uiBlur);
+        general.addProperty("cheatRestrictions", cheatRestrictions);
         general.addProperty("uiBrightness", uiBrightness.get());
         general.addProperty("uiAccent", uiAccent.get());
         general.addProperty("uiRainbow", uiRainbow.get());
-        general.addProperty("unlockInfo", unlockInfo.get());
-        general.addProperty("unlockAction", unlockAction.get());
+        // The cheat tier locks of 2.3 and 2.4 are gone (user decision: as if they never existed); drop what they saved.
+        general.remove("unlockInfo");
+        general.remove("unlockAction");
         general.remove("pins");
         general.remove("quickPanel");
         var panels = new JsonArray();
@@ -621,6 +662,17 @@ public final class FeatureManager implements FeatureRegistrar {
             panels.add(panel);
         }
         general.add("quickPanels", panels);
+        var saved = new JsonObject();
+        for (var e : new TreeMap<>(places).entrySet()) {
+            var at = new JsonObject();
+            at.addProperty("x", e.getValue()[0]);
+            at.addProperty("y", e.getValue()[1]);
+            saved.add(e.getKey(), at);
+        }
+        general.add("editorPlaces", saved);
+        var tall = new JsonObject();
+        for (var e : new TreeMap<>(heights).entrySet()) tall.addProperty(e.getKey(), e.getValue());
+        general.add("editorHeights", tall);
         JsonObject entries = child(next, "features");
         for (Feature f : registry.values()) {
             JsonObject entry = child(entries, f.id());

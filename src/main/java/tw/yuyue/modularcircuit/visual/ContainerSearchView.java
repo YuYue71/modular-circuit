@@ -73,7 +73,7 @@ public final class ContainerSearchView implements ToggleFeature, WorldRenderer, 
     private String parsedText = null, parsedLanguage = null;
     private Query query = Query.NONE;
 
-    /** Tells a switch-off by the player from a pause (another world object, the master switch, a locked tier). */
+    /** Tells a switch-off by the player from a pause (another world object, the master switch). */
     private final FeatureRegistrar registrar;
 
     ContainerSearchView(FeatureRegistrar registrar) {
@@ -108,7 +108,7 @@ public final class ContainerSearchView implements ToggleFeature, WorldRenderer, 
     /**
      * Switched off by the player: everything read is forgotten, so switching on again reads anew. Paused while it
      * stays switched on (FeatureManager.leaveWorld runs on every new world object, a portal trip included, and the
-     * master switch and the tier locks pause too): only the work in flight stops and the memory stays.
+     * master switch pauses too): only the work in flight stops and the memory stays.
      */
     public void onDisable() {
         if (registrar.enabled(this)) ContainerSearch.pause();

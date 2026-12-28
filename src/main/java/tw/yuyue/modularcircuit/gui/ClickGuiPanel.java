@@ -74,6 +74,8 @@ final class ClickGuiPanel {
     // ---- what the items were built from ----------------------------------------------------------------------
     private List<String> builtPins = List.of();
     private String builtLanguage = "", builtOpen, builtName = "";
+    /** Whether the cheat restriction hid the cheat tab when the rows were built. */
+    private boolean builtHidden;
     private int builtWidth = -1;
     private boolean builtRemote, builtManaged;
     private SettingRows editor;
@@ -112,8 +114,9 @@ final class ClickGuiPanel {
         // Locked settings depend on the world kind and on the shared range controls (see SettingRows).
         boolean remote = client.world != null && client.getServer() == null, managed = VisualDisplay.managesRange();
         if (open != null && !pins.contains(open)) open = null;
+        boolean hidden = manager.cheatsHidden();
         if (pins.equals(builtPins) && language.equals(builtLanguage) && wanted == builtWidth && Objects.equals(open, builtOpen)
-                && remote == builtRemote && managed == builtManaged && custom.equals(builtName)) return false;
+                && remote == builtRemote && managed == builtManaged && custom.equals(builtName) && hidden == builtHidden) return false;
         if (byId == null) {
             byId = new HashMap<>();
             for (Feature f : manager.features()) byId.put(f.id(), f);
@@ -127,6 +130,7 @@ final class ClickGuiPanel {
         builtRemote = remote;
         builtManaged = managed;
         builtName = custom;
+        builtHidden = hidden;
         String named = custom.isBlank() ? Text.translatable("mc.gui.quick.title_n", index + 1).getString() : custom;
         title = Theme.fit(named, wanted - 2 * MARGIN - 12);
         empty = Text.translatable("mc.gui.quick.empty").getString();
@@ -136,7 +140,8 @@ final class ClickGuiPanel {
         int textWidth = wanted - 2 * MARGIN - 22;
         for (String id : builtPins) {
             Feature f = byId.get(id);
-            if (f == null || !FeatureManager.pinnable(f)) continue;
+            // A pin the cheat restriction withholds stays pinned but shows no row until the restriction lets it go.
+            if (f == null || !FeatureManager.pinnable(f) || manager.withheld(f)) continue;
             var row = new FeatureItem(f, Theme.fit(Text.translatable("mc.feature." + id + ".name").getString(), textWidth));
             list.add(row);
             rows.add(row);
@@ -287,8 +292,7 @@ final class ClickGuiPanel {
                 if (dragged == row) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.SELECTED);
                 else if (over) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.HOVER);
                 else if (isOpen) Theme.box(ctx, x + 1, iy, w - 2, ROW, Theme.alpha(Theme.RAISED, 0xC0));
-                // A feature of a locked cheat tier (2.3) is drawn faint: it keeps its choice but does not run.
-                Theme.text(ctx, row.name, x + MARGIN, iy + 2, !manager.unlocked(row.feature) ? Theme.FAINT : on || isOpen ? Theme.TEXT : Theme.MUTED);
+                Theme.text(ctx, row.name, x + MARGIN, iy + 2, on || isOpen ? Theme.TEXT : Theme.MUTED);
                 int right = x + w - MARGIN;
                 // The row toggles on a click anywhere, so its check box shows the state without a hover mark.
                 if (row.toggle) Theme.check(ctx, right - 10, iy + 1, on, false, true);

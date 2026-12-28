@@ -33,7 +33,6 @@ final class SignalPath extends Visuals.Overlay {
     private BlockPos root;
     Set<BlockPos> positions() { return levels.keySet(); }
     boolean contains(BlockPos pos) { return levels.containsKey(pos); }
-    boolean valuesShown() { return values.get(); }
     boolean keyPoint(BlockPos pos) {
         return pos.equals(root) || current.changes.contains(pos) || current.feedback.contains(pos)
                 || current.splits.contains(pos) || stamps.containsKey(pos);
@@ -481,7 +480,6 @@ final class SignalPath extends Visuals.Overlay {
             int color=cycle?0xff6388:pos.equals(root)?0xffda75:shading && !powered.levels.containsKey(pos)?0x8596a6:current.splits.contains(pos)?0x73ff93:marks.pulseOnly.contains(pos)?pulse:line;
             p.box(pos,color);
             String text=values.get()?(e.getValue()<0?"?":""+e.getValue()):"";
-            if (VisualDisplay.summarizes(pos) && Visuals.hasOutput(ctx.world(),pos,e.getValue())) text="";
             if (cycle) text+=" "+CircuitViews.tr("loop");
             if (pos.equals(root) && !(VisualDisplay.smartTarget(pos) && current.links.isEmpty() && !limited && !cycle && text.isEmpty())) text="~"+CircuitViews.tr(reverse?"reverse":"forward")+(text.isBlank()?"":" "+text)+(limited?" ...":"");
             if (!text.isBlank() && (keyPoint(pos) || VisualDisplay.detail(pos))) p.label(pos,.82,0,text,color);

@@ -28,6 +28,7 @@ import tw.yuyue.modularcircuit.core.Shortcut;
 import tw.yuyue.modularcircuit.gui.CommandWheelScreen;
 import tw.yuyue.modularcircuit.gui.ModularCircuitScreen;
 
+import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
 
 public final class ModularCircuit implements ClientModInitializer, IKeybindProvider {
@@ -43,6 +44,10 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
     private KeybindMulti toolKey;
     private boolean holdTool, wasDown;
     private boolean interrupted, suspended;
+    /** Action recorder: it replays from tick() rather than as a switch, so the cheat restriction stops it there. */
+    private Feature recorder;
+    /** The cheat restriction's state at the last key binding, to bind again when it changes. */
+    private boolean cheatsHidden;
 
     @Override
     public void onInitializeClient() {
@@ -50,13 +55,6 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             LoggerFactory.getLogger("Modular Circuit").error("Failure in " + id, error);
             var player = MinecraftClient.getInstance().player;
             if (player != null) player.sendMessage(Text.translatable("mc.failure", id), false);
-        });
-        // A key or click on a feature of a locked cheat tier (2.3) says why nothing happens, in the action bar.
-        manager.setLockedNotice(f -> {
-            var player = MinecraftClient.getInstance().player;
-            String owner = f.parentId().isEmpty() ? f.id() : f.parentId();
-            if (player != null) player.sendMessage(Text.translatable("mc.tier.locked", Text.translatable("mc.feature." + owner + ".name"),
-                    Text.translatable("mc.tier." + manager.tier(f).name().toLowerCase(java.util.Locale.ROOT))), true);
         });
         tw.yuyue.modularcircuit.play.LocalServer.install();
         Features.register(manager, commands);
@@ -68,7 +66,16 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             toolKey = null;
             holdTool = false;
         });
+        // The cheat restriction counts the cheat tab's features, children with their parent (Catalog, the one source).
+        // Every feature is registered by now, so the set is fixed.
+        var byId = new java.util.HashMap<String, Feature>();
+        for (Feature f : manager.features()) byId.put(f.id(), f);
+        var cheats = new java.util.HashSet<String>();
+        for (Feature f : byId.values()) if (tw.yuyue.modularcircuit.gui.Catalog.cheat(f, byId)) cheats.add(f.id());
+        manager.setCheatTest(f -> cheats.contains(f.id()));
+        recorder = byId.get("sequence_replay");
         manager.load();
+        cheatsHidden = manager.cheatsHidden();
         commands.load();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
             client.execute(() -> {
@@ -90,6 +97,20 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
                 pendingMenu = true;
                 return 1;
             })));
+        // /Modular_Circuit CheatingRestrictions true|false, the name and spelling the user chose: true hides the cheat
+        // tab from players below permission level 2, false shows it to everyone; saved, so it lasts until changed.
+        // A client command: it runs here and never reaches the server. Without a value it reports the current state.
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
+            dispatcher.register(literal("Modular_Circuit").then(literal("CheatingRestrictions")
+                .then(argument("state", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> {
+                    manager.setCheatRestrictions(com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "state"));
+                    ctx.getSource().sendFeedback(restrictionText());
+                    return 1;
+                }))
+                .executes(ctx -> {
+                    ctx.getSource().sendFeedback(restrictionText());
+                    return 1;
+                }))));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             commands.onDisable();
             tw.yuyue.modularcircuit.control.Control.clear();
@@ -169,9 +190,20 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         tw.yuyue.modularcircuit.play.Gear.tick(client);
         tw.yuyue.modularcircuit.play.Safety.tick(client);
         tw.yuyue.modularcircuit.play.LocalServer.sync(client);
+        // Permission level 2 or higher (user decision; the level of commands such as /gamemode); without a player
+        // (title screen) there is none.
+        manager.setPermitted(client.player != null && client.player.hasPermissionLevel(2));
+        // A withheld feature counts as absent in key conflicts, so a visible feature sharing its key is bound only
+        // while it is hidden: bind again whenever that changes.
+        if (cheatsHidden != manager.cheatsHidden()) {
+            cheatsHidden = manager.cheatsHidden();
+            InputEventHandler.getKeybindManager().updateUsedKeys();
+        }
         if (manager.master()) {
             SignalAnalysis.tick(client);
-            Sequences.tick(client);
+            // A recording or replay under way stops at once when the restriction withholds the recorder.
+            if (recorder != null && manager.withheld(recorder)) { if (Sequences.active()) Sequences.clear(); }
+            else Sequences.tick(client);
             Scope.sample(client);
         }
         else SignalAnalysis.clear();
@@ -238,5 +270,10 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             }
         }
         return true;
+    }
+
+    /** The cheat restriction's state as the command reports it. */
+    private Text restrictionText() {
+        return Text.translatable(manager.cheatRestrictions() ? "mc.ui.cheat_restrictions.on" : "mc.ui.cheat_restrictions.off");
     }
 }

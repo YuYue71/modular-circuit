@@ -10,14 +10,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import tw.yuyue.modularcircuit.calculator.PearlCannon.Vec;
+import tw.yuyue.modularcircuit.calculator.PearlSolver.Result;
 
 /**
- * General FTL pearl cannon model for the pearl cannon calculator (2.3): a cannon with a TNT spot at each corner of
- * the pearl's cell, fired in one of the four directions, and its settings files.
+ * General FTL pearl cannon model of the pearl cannon calculator: a cannon with a TNT spot at each corner of the
+ * pearl's cell, fired to one of the four sides, and its settings files.
  *
- * Ported from PearlCalculatorCore (https://github.com/LegendsOfSky/PearlCalculatorCore, PearlCalculatorLib: General,
- * VectorCalculation, World, Settings), the calculator many FTL cannon builders ship their settings for, published
- * under the MIT license. Its notice:
+ * Ported in part from PearlCalculatorCore (https://github.com/LegendsOfSky/PearlCalculatorCore, PearlCalculatorLib:
+ * General, VectorCalculation, World, Settings), the calculator many FTL cannon builders ship their settings for,
+ * published under the MIT license. Its notice:
  *
  *   MIT License
  *
@@ -37,22 +38,27 @@ import tw.yuyue.modularcircuit.calculator.PearlCannon.Vec;
  *   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  *   IN THE SOFTWARE.
  *
- * The model, as in the original: the pearl stands at its absolute position plus a small offset inside its cell. The
- * four TNT corners are given relative to the pearl's x and z (absolute y). The red and blue TNT each start at one
- * corner, opposite each other; to fire a direction, the one already behind the pearl stays and the other is moved
- * (by slime blocks in the build) to the remaining corner on that side. A TNT pushes the pearl by its count times
- * motion(), the original's port of the explosion: the pearl taken 0.98/16 above the TNT, the push along the line to
- * the pearl's eyes, scaled by 1 - distance/8, with float square roots as the original (old Minecraft's
- * MathHelper.sqrt). The pearl then moves p += v, v = 0.99 v - (0, 0.03, 0) each tick, simulated tick by tick.
- * The TNT search solves the two counts for the target in the plane, divides by the flight's sum of 0.99^k for each
- * tick count, rounds them (half to even, as .NET's Convert.ToInt32) and tries every count within 5 of them.
+ * What is kept from the original: the cannon (a TNT spot at each corner of the pearl's cell, fired to one of four
+ * sides), its direction flags and yaw, which corner each colour fires from for a side, the dispenser groups and the
+ * result orders, and its settings files (version 2.71 with a list of cannons, and the single cannon files of 2.7 and
+ * before). The red and blue TNT each start at one corner, opposite each other; to fire a side, the one already
+ * behind the pearl stays and the other is moved (by slime blocks in the build) to the remaining corner on that side.
+ * The four corners are given relative to the pearl's x and z, with an absolute y; the pearl stands at its absolute
+ * position plus a small offset inside its cell (none when the offset lies outside the TNT square, as the original's
+ * setter keeps it out).
+ * The physics and the TNT search are no longer the original's: they follow the game's own 1.20.4 code in PearlSolver.
  *
- * Changes from the original, each where it would crash or depend on history: an unrepresentable count (no
- * solution, say two TNT spots in a line) gives no results instead of an exception; the largest TNT total and
- * distance used by the weighted order are taken per search, not kept across all searches; the trace starts from a
- * copy of the pearl (the original moves its stored pearl by the offset on every trace); an offset outside the TNT
- * square counts as none, as the original's setter keeps it out. Exposure (TNT behind blocks) and collisions are not
- * modelled, as in the original. Pure math and JSON, no game classes.
+ * Added for Pearl Calculator RS (PCRS, https://pcrs.lolicon.best/) cannons, from the field names its files use (its
+ * code is not published): vector cannons (Mode "Vector3D", a VerticalTNT spot in the corners' frame and its own
+ * MaxVerticalTNT), the cannon Y (the whole block the muzzle stands at; the cannon is used that many blocks higher or
+ * lower than it was recorded) and the bit template (SideMode, RedValues, DirectionMasks, IsRedArrowCenter, see
+ * PearlBits). PCRS files hold one cannon in the single cannon layout without a version, or the snake_case fields of
+ * its calculator; both are read, and writePcrs writes the first.
+ *
+ * Risk: settings files come from other players; reading throws IllegalArgumentException (or Gson's exceptions) for
+ * anything that is not one, and callers turn that into a message. Unknown fields are ignored, so files of newer
+ * versions still read. Pure JSON and math, no game classes.
+ * Depends on: PearlCannon.Vec, PearlSolver.Result (orders), Gson.
  */
 final class PearlFtl {
     private PearlFtl() {}
@@ -66,7 +72,7 @@ final class PearlFtl {
     /** The original's default cannon (Data.Reset): a pearl over a 1 block TNT square. */
     static final double CORNER = 0.884999990463257, TNT_Y = 170.5, PEARL_Y = 170.34722638929412, PEARL_VY = 0.2716278719434352;
 
-    /** A cannon, as the original's CannonSettings; mutable for the edit screen. */
+    /** A cannon, as the original's CannonSettings with the PCRS additions; mutable for the edit screen. */
     static final class Cannon {
         String name = "Default";
         /** Most TNT on each side; 0 for no limit. */
@@ -79,6 +85,16 @@ final class PearlFtl {
         Vec pearl = new Vec(0, PEARL_Y, 0), motion = new Vec(0, PEARL_VY, 0);
         /** TNT per dispenser group, for the combination shown with a result; may be empty. */
         List<Integer> redGroups = new ArrayList<>(), blueGroups = new ArrayList<>();
+        /** A vector cannon aims in 3D with a third, vertical TNT spot (corners' frame) and its own limit (0: none). */
+        boolean vector;
+        Vec vertical = new Vec(0, TNT_Y - 1, 0);
+        int maxVertical;
+        /** The whole block the muzzle stands at, or null for where the cannon was recorded (no shift). */
+        Integer cannonY;
+        /** Bit template: the group sizes (empty: none), the side for each code 00 01 10 11 (0: unset), swapped rows. */
+        List<Integer> bitValues = new ArrayList<>();
+        int[] bitMasks = new int[4];
+        boolean bitSwapped;
 
         int blue() { return opposite(red); }
 
@@ -107,10 +123,16 @@ final class PearlFtl {
             return offsetX < southEast.x() && offsetZ < southEast.z() && offsetX > northWest.x() && offsetZ > northWest.z();
         }
 
-        /** Where the pearl starts: its position plus the offset (none when outside the square). */
+        /** Where the pearl starts as recorded: its position plus the offset (none when outside the square). */
         Vec start() {
             return offsetInside() ? pearl.add(new Vec(offsetX, 0, offsetZ)) : pearl;
         }
+
+        /** The block the cannon was recorded at: the whole part of the pearl's y. */
+        int recordedY() { return (int) Math.floor(pearl.y()); }
+
+        /** Blocks the cannon stands higher than recorded (the cannon Y minus the recorded one). */
+        int shift() { return cannonY == null ? 0 : cannonY - recordedY(); }
 
         Cannon copy() {
             var c = new Cannon();
@@ -119,18 +141,13 @@ final class PearlFtl {
             c.offsetX = offsetX; c.offsetZ = offsetZ; c.pearl = pearl; c.motion = motion;
             c.redGroups = new ArrayList<>(redGroups);
             c.blueGroups = new ArrayList<>(blueGroups);
+            c.vector = vector; c.vertical = vertical; c.maxVertical = maxVertical; c.cannonY = cannonY;
+            c.bitValues = new ArrayList<>(bitValues);
+            c.bitMasks = bitMasks.clone();
+            c.bitSwapped = bitSwapped;
             return c;
         }
     }
-
-    /** One TNT choice that lands within the allowed distance: the pearl's state after its ticks. */
-    record Result(double distance, int tick, int red, int blue, int total, Vec position, Vec motion) {}
-
-    /** A search: the firing direction and its angle, the results in search order, and the weighted order's scales. */
-    record Search(int direction, double angle, List<Result> results, int largestTotal, double largestDistance) {}
-
-    /** The pearl at one tick of a trace (tick 0 is right after the explosions). */
-    record State(int tick, Vec position, Vec motion) {}
 
     // ---- directions -------------------------------------------------------------------------------------------
 
@@ -173,109 +190,14 @@ final class PearlFtl {
         return 0;
     }
 
-    // ---- vectors and flight -----------------------------------------------------------------------------------
-
-    /** The original's VectorCalculation.CalculateMotion: the push one TNT at tnt gives a pearl at pearl. */
-    static Vec motion(Vec pearl, Vec tnt) {
-        Vec t = new Vec(tnt.x(), tnt.y() + 0.98F * 0.0625D, tnt.z());
-        Vec d = pearl.minus(t);
-        double length = (float) Math.sqrt(d.x() * d.x() + d.y() * d.y() + d.z() * d.z());
-        double scale = length / 8;
-        Vec v = new Vec(d.x(), pearl.y() + (0.85F * 0.25F) - t.y(), d.z());
-        double norm = (float) Math.sqrt(v.x() * v.x() + v.y() * v.y() + v.z() * v.z());
-        v = new Vec(v.x() / norm, v.y() / norm, v.z() / norm);
-        double strength = 1.0D - scale;
-        return v.times(strength);
-    }
-
     /**
-     * The original's CalculateTNTVector: {red, blue} pushes for one firing direction. The pearl is taken at the
-     * offset (the corners' frame) at its own height.
+     * The original's corner choice of CalculateTNTVector: {red corner, blue corner} for firing to a side. The colour
+     * already behind the pearl stays; the other moves to the remaining corner on that side.
      */
-    static Vec[] vectors(Cannon c, int direction) {
-        Vec at = c.offsetInside() ? new Vec(c.offsetX, c.pearl.y(), c.offsetZ) : new Vec(0, c.pearl.y(), 0);
+    static int[] corners(Cannon c, int direction) {
         int red = c.red, blue = c.blue();
-        if ((direction & blue) == 0) {
-            // Blue already stands behind the pearl; red moves to the other corner on that side.
-            int moved = (~(direction | blue) & 0b1111) | invert(direction);
-            return new Vec[] {motion(at, c.corner(moved)), motion(at, c.corner(blue))};
-        }
-        int moved = (~(direction | red) & 0b1111) | invert(direction);
-        return new Vec[] {motion(at, c.corner(red)), motion(at, c.corner(moved))};
-    }
-
-    /** The pearl after the explosions and the given ticks: {position, motion}. */
-    private static Vec[] fly(Vec start, Vec motion, int ticks) {
-        Vec p = start, v = motion;
-        for (int i = 0; i < ticks; i++) {
-            p = p.add(v);
-            v = v.times(0.99);
-            v = new Vec(v.x(), v.y() - 0.03, v.z());
-        }
-        return new Vec[] {p, v};
-    }
-
-    /** .NET's Convert.ToInt32 for a double: half to even; null where it would throw (NaN, infinite, out of range). */
-    static Integer round(double v) {
-        if (!Double.isFinite(v)) return null;
-        double r = Math.rint(v);
-        if (r > Integer.MAX_VALUE || r < Integer.MIN_VALUE) return null;
-        return (int) r;
-    }
-
-    /**
-     * The original's CalculateTNTAmount: every TNT choice that lands within maxDistance on both axes of the target,
-     * within the cannon's limit and with no negative count, for 1 to maxTicks ticks. Null when the target is the
-     * pearl itself or the counts cannot be represented (no solution).
-     */
-    static Search search(Cannon c, double targetX, double targetZ, int maxTicks, double maxDistance) {
-        Vec start = c.start();
-        double dx = targetX - start.x(), dz = targetZ - start.z();
-        if (dx == 0 && dz == 0) return null;
-        double angle = angle(start.x(), start.z(), targetX, targetZ);
-        int direction = direction(angle);
-        Vec[] v = vectors(c, direction);
-        Vec red = v[0], blue = v[1];
-        double trueRed = (dz * blue.x() - dx * blue.z()) / (red.z() * blue.x() - blue.z() * red.x());
-        double trueBlue = (dx - trueRed * red.x()) / blue.x();
-        var out = new ArrayList<Result>();
-        int largestTotal = 0;
-        double largestDistance = 0, divider = 0;
-        for (int tick = 1; tick <= maxTicks; tick++) {
-            divider += Math.pow(0.99, tick - 1);
-            Integer r0 = round(trueRed / divider), b0 = round(trueBlue / divider);
-            if (r0 == null || b0 == null) return null;
-            for (int r = -5; r <= 5; r++) {
-                for (int b = -5; b <= 5; b++) {
-                    int nr = r0 + r, nb = b0 + b;
-                    Vec motion = c.motion.add(red.times(nr).add(blue.times(nb)));
-                    Vec[] end = fly(start, motion, tick);
-                    Vec p = end[0];
-                    if (Math.abs(p.x() - targetX) > maxDistance || Math.abs(p.z() - targetZ) > maxDistance) continue;
-                    double ex = targetX - p.x(), ez = targetZ - p.z();
-                    var result = new Result(Math.sqrt(ex * ex + ez * ez), tick, nr, nb, nr + nb, p, end[1]);
-                    if ((c.maxTnt <= 0 || (nb <= c.maxTnt && nr <= c.maxTnt)) && nb >= 0 && nr >= 0) out.add(result);
-                    largestTotal = Math.max(largestTotal, result.total());
-                    largestDistance = Math.max(largestDistance, result.distance());
-                }
-            }
-        }
-        return new Search(direction, angle, out, largestTotal, largestDistance);
-    }
-
-    /** The original's CalculatePearlTrace: the pearl from the explosions (tick 0) to the given ticks. */
-    static List<State> trace(Cannon c, int redCount, int blueCount, int ticks, int direction) {
-        Vec[] v = vectors(c, direction);
-        Vec p = c.start(), m = c.motion.add(v[0].times(redCount).add(v[1].times(blueCount)));
-        var out = new ArrayList<State>(ticks + 1);
-        out.add(new State(0, p, m));
-        for (int i = 1; i <= ticks; i++) {
-            p = p.add(m);
-            m = m.times(0.99);
-            m = new Vec(m.x(), m.y() - 0.03, m.z());
-            out.add(new State(i, p, m));
-        }
-        return out;
+        if ((direction & blue) == 0) return new int[] {(~(direction | blue) & 0b1111) | invert(direction), blue};
+        return new int[] {red, (~(direction | red) & 0b1111) | invert(direction)};
     }
 
     /**
@@ -302,18 +224,24 @@ final class PearlFtl {
     /**
      * The original's default order (weighted distance): distance x (101 - weight) / largest distance less
      * total x (weight + 1) x 80 / largest total, smallest first. A weight of 0 to 100 leans from distance to TNT.
+     * The largest values are taken over the results given.
      */
-    static Comparator<Result> weighted(int weight, Search s) {
-        double largestTotal = s.largestTotal() == 0 ? 1 : s.largestTotal();
-        double largestDistance = s.largestDistance() == 0 ? 1 : s.largestDistance();
+    static Comparator<Result> weighted(int weight, List<Result> results) {
+        int total = 0;
+        double distance = 0;
+        for (Result r : results) { total = Math.max(total, r.total()); distance = Math.max(distance, r.distance()); }
+        double largestTotal = total == 0 ? 1 : total, largestDistance = distance == 0 ? 1 : distance;
         return Comparator.comparingDouble(r -> r.distance() * (101 - weight) / largestDistance
                 - r.total() * (weight + 1) * 80 / largestTotal);
     }
 
     // ---- settings files ---------------------------------------------------------------------------------------
 
-    /** What a settings file holds: its cannons, the selected one, and the target and weight it was saved with. */
-    record Collection(List<Cannon> cannons, String selected, double targetX, double targetZ, int weight) {}
+    /**
+     * What a settings file holds: its cannons, the selected one, and the target, weight and Y-plane intercept it was
+     * saved with (targetY NaN when it had none).
+     */
+    record Collection(List<Cannon> cannons, String selected, double targetX, double targetY, double targetZ, int weight, boolean intercept) {}
 
     /** A side or corner from a settings file: a name ("North", "SouthEast", "North, West"), any case, or a number. */
     static int parseDirection(JsonElement e) {
@@ -324,7 +252,7 @@ final class PearlFtl {
         } catch (NumberFormatException notNumber) {
             int bits = 0;
             for (String part : s.split(",")) {
-                bits |= switch (part.strip().toLowerCase(Locale.ROOT).replace(" ", "")) {
+                bits |= switch (part.strip().toLowerCase(Locale.ROOT).replace(" ", "").replace("_", "")) {
                     case "north", "n" -> NORTH;
                     case "south", "s" -> SOUTH;
                     case "east", "e" -> EAST;
@@ -357,9 +285,20 @@ final class PearlFtl {
 
     private static boolean corner(int d) { return (d & 0b0011) != 0 && (d & 0b1100) != 0 && Integer.bitCount(d) == 2; }
 
+    private static boolean side(int d) { return Integer.bitCount(d) == 1; }
+
+    /** A number under either spelling of its key, or null. */
+    private static Double number(JsonObject o, String a, String b) {
+        JsonElement e = o.has(a) ? o.get(a) : o.get(b);
+        return e == null || e.isJsonNull() ? null : e.getAsDouble();
+    }
+
+    /** A vector {X, Y, Z} (PascalCase, or x y z of PCRS's calculator); y may be missing (0). */
     private static Vec vec(JsonObject o, String key) {
         if (!(o.get(key) instanceof JsonObject v)) throw new IllegalArgumentException(key);
-        return new Vec(v.get("X").getAsDouble(), v.has("Y") ? v.get("Y").getAsDouble() : 0, v.get("Z").getAsDouble());
+        Double x = number(v, "X", "x"), y = number(v, "Y", "y"), z = number(v, "Z", "z");
+        if (x == null || z == null) throw new IllegalArgumentException(key);
+        return new Vec(x, y == null ? 0 : y, z);
     }
 
     private static List<Integer> ints(JsonObject o, String key) {
@@ -368,8 +307,13 @@ final class PearlFtl {
         return out;
     }
 
-    /** One cannon from its JSON: the four corners and the pearl are required, the rest falls back to defaults. */
-    private static Cannon cannon(JsonObject o, String nameKey, String redKey, JsonObject pearlRoot, JsonObject offsetRoot) {
+    private static String text(JsonObject o, String a, String b) {
+        JsonElement e = o.has(a) ? o.get(a) : o.get(b);
+        return e == null || e.isJsonNull() ? null : e.getAsString();
+    }
+
+    /** One cannon in the original's layout: the four corners and the pearl are required, the rest has defaults. */
+    private static Cannon cannon(JsonObject o, String nameKey, String redKey) {
         var c = new Cannon();
         if (o.has(nameKey) && !o.get(nameKey).isJsonNull()) c.name = o.get(nameKey).getAsString();
         if (o.has("MaxTNT")) c.maxTnt = o.get("MaxTNT").getAsInt();
@@ -379,22 +323,74 @@ final class PearlFtl {
         c.northEast = vec(o, "NorthEastTNT");
         c.southWest = vec(o, "SouthWestTNT");
         c.southEast = vec(o, "SouthEastTNT");
-        if (offsetRoot.get("Offset") instanceof JsonObject off) {
+        if (o.get("Offset") instanceof JsonObject off) {
             c.offsetX = off.get("X").getAsDouble();
             c.offsetZ = off.get("Z").getAsDouble();
         }
-        if (!(pearlRoot.get("Pearl") instanceof JsonObject pearl)) throw new IllegalArgumentException("Pearl");
+        if (!(o.get("Pearl") instanceof JsonObject pearl)) throw new IllegalArgumentException("Pearl");
         c.pearl = vec(pearl, "Position");
         c.motion = vec(pearl, "Motion");
         c.redGroups = ints(o, "RedTNTConfiguration");
         c.blueGroups = ints(o, "BlueTNTConfiguration");
+        extras(o, c);
+        return c;
+    }
+
+    /** One cannon from the snake_case fields of PCRS's calculator (CannonConfig). */
+    private static Cannon snake(JsonObject o) {
+        var c = new Cannon();
+        c.name = "PCRS";
+        Double max = number(o, "max_tnt", "max_tnt");
+        if (max != null) c.maxTnt = (int) Math.round(max);
+        int red = parseDirection(o.get("default_red_tnt_position"));
+        if (corner(red)) c.red = red;
+        c.northWest = vec(o, "north_west_tnt");
+        c.northEast = vec(o, "north_east_tnt");
+        c.southWest = vec(o, "south_west_tnt");
+        c.southEast = vec(o, "south_east_tnt");
+        Double px = number(o, "pearl_x_position", "pearl_x_position"), py = number(o, "pearl_y_position", "pearl_y_position"),
+                pz = number(o, "pearl_z_position", "pearl_z_position");
+        if (py == null) throw new IllegalArgumentException("pearl_y_position");
+        c.pearl = new Vec(px == null ? 0 : px, py, pz == null ? 0 : pz);
+        Double mx = number(o, "pearl_x_motion", "pearl_x_motion"), my = number(o, "pearl_y_motion", "pearl_y_motion"),
+                mz = number(o, "pearl_z_motion", "pearl_z_motion");
+        c.motion = new Vec(mx == null ? 0 : mx, my == null ? 0 : my, mz == null ? 0 : mz);
+        extras(o, c);
         return c;
     }
 
     /**
-     * Reads a settings file of the original: version 2.71 (a list of cannons) or the older single cannon files
-     * (version 2.7 and before, read as "Default"), as its SettingsJsonConverter does.
-     * Throws IllegalArgumentException (or Gson's exceptions) for anything that is not such a file.
+     * The PCRS additions and this calculator's cannon Y on a cannon object, under either spelling: the mode, the
+     * vertical TNT and its limit, and the bit template. An Accumulation (stacking) cannon is read as a standard one;
+     * this calculator does not model stacking.
+     */
+    private static void extras(JsonObject o, Cannon c) {
+        String mode = text(o, "Mode", "mode");
+        c.vector = "Vector3D".equalsIgnoreCase(mode);
+        if (o.has("VerticalTNT") || o.has("vertical_tnt")) c.vertical = vec(o, o.has("VerticalTNT") ? "VerticalTNT" : "vertical_tnt");
+        Double maxVertical = number(o, "MaxVerticalTNT", "max_vertical_tnt");
+        if (maxVertical != null) c.maxVertical = (int) Math.round(maxVertical);
+        Double y = number(o, "CannonY", "CannonY");
+        if (y != null) c.cannonY = (int) Math.floor(y);
+        var values = ints(o, "RedValues");
+        Double count = number(o, "SideMode", "SideMode");
+        if (count != null && count >= 0 && count < values.size()) values = new ArrayList<>(values.subList(0, count.intValue()));
+        c.bitValues = values;
+        c.bitMasks = new int[4];
+        if (o.get("DirectionMasks") instanceof JsonObject masks) {
+            for (int i = 0; i < 4; i++) {
+                int d = parseDirection(masks.get(PearlBits.CODES[i]));
+                if (side(d)) c.bitMasks[i] = d;
+            }
+        }
+        c.bitSwapped = o.has("IsRedArrowCenter") && !o.get("IsRedArrowCenter").isJsonNull() && o.get("IsRedArrowCenter").getAsBoolean();
+    }
+
+    /**
+     * Reads a settings file: the original's version 2.71 (a list of cannons), its single cannon files (2.7 and
+     * before, read as "Default"), a PCRS file (the single cannon layout without a version, read as "PCRS"), or the
+     * snake_case fields of PCRS's calculator, at the top or under "config" (with its bit template under
+     * "bitTemplate"). Throws IllegalArgumentException (or Gson's exceptions) for anything else.
      */
     static Collection read(String json) {
         JsonElement parsed = JsonParser.parseString(json);
@@ -402,25 +398,40 @@ final class PearlFtl {
         var cannons = new ArrayList<Cannon>();
         String selected = null;
         String version = root.has("Version") && !root.get("Version").isJsonNull() ? root.get("Version").getAsString() : null;
-        if (version != null && version.length() <= "2.7".length()) {
-            var c = cannon(root, "CannonName", "DefaultRedTNTDirection", root, root);
-            c.name = "Default";
-            cannons.add(c);
-        } else {
+        JsonObject snake = root.has("north_west_tnt") ? root
+                : root.get("config") instanceof JsonObject inner && inner.has("north_west_tnt") ? inner : null;
+        if (root.has("CannonSettings")) {
             if (!(root.get("CannonSettings") instanceof JsonArray list) || list.isEmpty()) throw new IllegalArgumentException("CannonSettings");
             for (var e : list) {
                 if (!(e instanceof JsonObject o)) throw new IllegalArgumentException("CannonSettings");
-                cannons.add(cannon(o, "CannonName", "DefaultRedDirection", o, o));
+                cannons.add(cannon(o, "CannonName", "DefaultRedDirection"));
             }
             if (root.has("SelectedCannon") && !root.get("SelectedCannon").isJsonNull()) selected = root.get("SelectedCannon").getAsString();
+        } else if (root.has("NorthWestTNT")) {
+            var c = cannon(root, "CannonName", "DefaultRedTNTDirection");
+            c.name = version != null ? "Default" : "PCRS";
+            cannons.add(c);
+        } else if (snake != null) {
+            var c = snake(snake);
+            // The bit template of PCRS's saved state sits beside the settings, in its PascalCase fields.
+            if (root.get("bitTemplate") instanceof JsonObject bits) {
+                var b = new Cannon();
+                extras(bits, b);
+                c.bitValues = b.bitValues; c.bitMasks = b.bitMasks; c.bitSwapped = b.bitSwapped;
+            }
+            cannons.add(c);
+        } else {
+            throw new IllegalArgumentException("CannonSettings");
         }
-        double tx = 0, tz = 0;
+        double tx = 0, tz = 0, ty = Double.NaN;
         if (root.get("Destination") instanceof JsonObject d) {
             tx = d.get("X").getAsDouble();
             tz = d.get("Z").getAsDouble();
         }
+        if (root.has("DestinationY") && !root.get("DestinationY").isJsonNull()) ty = root.get("DestinationY").getAsDouble();
         int weight = root.has("TNTWeight") ? root.get("TNTWeight").getAsInt() : 0;
-        return new Collection(cannons, selected, tx, tz, weight);
+        boolean intercept = root.has("PlaneIntercept") && root.get("PlaneIntercept").getAsBoolean();
+        return new Collection(cannons, selected, tx, ty, tz, weight, intercept);
     }
 
     private static JsonObject vec(Vec v, boolean withY) {
@@ -431,8 +442,26 @@ final class PearlFtl {
         return o;
     }
 
-    /** Writes cannons as a version 2.71 settings file, which the original opens as well. */
-    static String write(List<Cannon> cannons, String selected, double targetX, double targetZ, int weight) {
+    /** The PCRS fields of a cannon: mode, vertical TNT and its limit, bit template. */
+    private static void writeExtras(JsonObject o, Cannon c, Vec shift) {
+        o.addProperty("Mode", c.vector ? "Vector3D" : "Standard");
+        o.add("VerticalTNT", vec(c.vertical.minus(shift), true));
+        o.addProperty("MaxVerticalTNT", c.maxVertical);
+        o.addProperty("SideMode", c.bitValues.size());
+        var values = new JsonArray();
+        c.bitValues.forEach(values::add);
+        o.add("RedValues", values);
+        var masks = new JsonObject();
+        for (int i = 0; i < 4; i++) if (c.bitMasks[i] != 0) masks.addProperty(PearlBits.CODES[i], directionName(c.bitMasks[i]));
+        o.add("DirectionMasks", masks);
+        o.addProperty("IsRedArrowCenter", c.bitSwapped);
+    }
+
+    /**
+     * Writes cannons as a version 2.71 settings file, which the original opens as well (it ignores the added fields:
+     * the PCRS ones, CannonY, DestinationY and PlaneIntercept). targetY NaN writes no DestinationY.
+     */
+    static String write(List<Cannon> cannons, String selected, double targetX, double targetY, double targetZ, int weight, boolean intercept) {
         var root = new JsonObject();
         root.addProperty("Version", "2.71");
         root.addProperty("RedTNT", 0);
@@ -441,6 +470,8 @@ final class PearlFtl {
         root.addProperty("SelectedCannon", selected == null ? "" : selected);
         root.addProperty("Direction", "North");
         root.add("Destination", vec(new Vec(targetX, 0, targetZ), false));
+        if (Double.isFinite(targetY)) root.addProperty("DestinationY", targetY);
+        root.addProperty("PlaneIntercept", intercept);
         var list = new JsonArray();
         for (var c : cannons) {
             var o = new JsonObject();
@@ -463,9 +494,56 @@ final class PearlFtl {
             c.blueGroups.forEach(blue::add);
             o.add("RedTNTConfiguration", red);
             o.add("BlueTNTConfiguration", blue);
+            if (c.cannonY != null) o.addProperty("CannonY", c.cannonY);
+            writeExtras(o, c, new Vec(0, 0, 0));
             list.add(o);
         }
         root.add("CannonSettings", list);
         return new GsonBuilder().setPrettyPrinting().create().toJson(root);
+    }
+
+    /**
+     * Writes one cannon as a PCRS file (the single cannon layout with its fields). PCRS has no pearl offset, so the
+     * offset moves into the pearl and the TNT spots move against it: the same cannon, pushes unchanged.
+     */
+    static String writePcrs(Cannon c) {
+        Vec offset = c.offsetInside() ? new Vec(c.offsetX, 0, c.offsetZ) : new Vec(0, 0, 0);
+        var o = new JsonObject();
+        o.add("NorthEastTNT", vec(c.northEast.minus(offset), true));
+        o.add("NorthWestTNT", vec(c.northWest.minus(offset), true));
+        o.add("SouthEastTNT", vec(c.southEast.minus(offset), true));
+        o.add("SouthWestTNT", vec(c.southWest.minus(offset), true));
+        var pearl = new JsonObject();
+        pearl.add("Position", vec(c.pearl.add(offset), true));
+        pearl.add("Motion", vec(c.motion, true));
+        o.add("Pearl", pearl);
+        o.addProperty("MaxTNT", c.maxTnt);
+        o.addProperty("DefaultRedTNTDirection", directionName(c.red));
+        o.addProperty("DefaultBlueTNTDirection", directionName(c.blue()));
+        writeExtras(o, c, offset);
+        return new GsonBuilder().setPrettyPrinting().create().toJson(o);
+    }
+
+    // ---- pasted coordinates -----------------------------------------------------------------------------------
+
+    private static final java.util.regex.Pattern NUMBER = java.util.regex.Pattern.compile("[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?");
+
+    /**
+     * The x, y and z of pasted text: what F3+C copies ("/execute in minecraft:overworld run tp @s x y z yaw pitch"),
+     * or any text whose first three numbers are the coordinates. Null when fewer than three numbers are found.
+     */
+    static double[] coordinates(String text) {
+        if (text == null) return null;
+        String s = text;
+        int at = s.indexOf("tp @s");
+        if (at >= 0) s = s.substring(at + "tp @s".length());
+        var m = NUMBER.matcher(s);
+        double[] out = new double[3];
+        for (int i = 0; i < 3; i++) {
+            if (!m.find()) return null;
+            out[i] = Double.parseDouble(m.group());
+            if (!Double.isFinite(out[i])) return null;
+        }
+        return out;
     }
 }

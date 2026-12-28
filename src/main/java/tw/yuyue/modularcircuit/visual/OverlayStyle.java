@@ -18,13 +18,17 @@ public final class OverlayStyle implements ToggleFeature {
     private final Setting<String> frame = choice("frame", "follow", "follow", "full", "dashed", "corners", "fill", "inset");
     private final Setting<String> mode = choice("color_mode", "follow", "follow", "original", "custom", "rainbow");
     private final Setting<String> color = Setting.color("frame_color", "#E2C28A");
+    /** Overrides every feature's RGB effect; follow keeps each one's own. */
+    private final Setting<String> effect = choice("rgb_effect", "follow", "follow", "flash", "smooth", "breathe", "strobe", "wave", "jump");
+    /** Multiplies every feature's own RGB speed. */
+    private final Setting<Integer> speed = integer("rgb_speed_scale", 100, 10, 500);
     private final Setting<String> glow = choice("glow", "follow", "follow", "on", "off");
     /** 2.1: multiplies every feature's own line width. */
     private final Setting<Integer> width = integer("line_width_scale", 100, 25, 800);
 
     public String id() { return "overlay_style"; }
     public String category() { return "visual"; }
-    public List<Setting<?>> settings() { return List.of(opacity, background, xray, frame, mode, color, glow, width); }
+    public List<Setting<?>> settings() { return List.of(opacity, background, xray, frame, mode, color, effect, speed, glow, width); }
     public void onEnable() { active = this; }
     public void onDisable() { if (active == this) active = null; }
 
@@ -51,6 +55,16 @@ public final class OverlayStyle implements ToggleFeature {
         return s == null || s.mode.get().equals("follow") ? null : s.mode.get();
     }
     static String color() { var s = active; return s == null ? null : s.color.get(); }
+    /** RGB effect id, or null to keep the feature's own. */
+    static String rgbEffect() {
+        var s = active;
+        return s == null || s.effect.get().equals("follow") ? null : s.effect.get();
+    }
+    /** RGB speed in percent: the feature's own times the scale, kept within 10-2500. */
+    static int rgbSpeed(int own) {
+        var s = active;
+        return s == null ? own : Math.max(10, Math.min(2500, own * s.speed.get() / 100));
+    }
     /** Line width in percent: the feature's own (100 for drawings without a style) times the scale, kept within 25-1600. */
     static int width(int own) {
         var s = active;

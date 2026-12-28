@@ -14,7 +14,6 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 import tw.yuyue.modularcircuit.api.*;
-import tw.yuyue.modularcircuit.core.CheatTier;
 import tw.yuyue.modularcircuit.core.FeatureManager;
 import tw.yuyue.modularcircuit.gui.theme.*;
 import tw.yuyue.modularcircuit.gui.theme.Theme.Icon;
@@ -37,13 +36,15 @@ import tw.yuyue.modularcircuit.visual.VisualDisplay;
  */
 public final class ModularCircuitScreen extends Screen implements Themed {
     // ---- state kept across openings in one session --------------------------------------------------------
-    private static String page = "redstone";
+    private static String page = "visual";
     private static final Set<String> OPEN = new HashSet<>();
     private static final Map<String, Double> SCROLL = new HashMap<>();
 
     private static final int PAD = 6;
     private SettingRows settingRows;
     private String revealId;
+    /** Whether the cheat tab was hidden at the last layout. */
+    private boolean cheatsHidden;
 
     /** Open Details over the game. Resolve the pin only after init has indexed the current registry. */
     static Screen reveal(FeatureManager manager, Feature f) {
@@ -115,10 +116,12 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         bindings.clear();
         bindings.add(new Binding(null, t("menuKey"), manager::menuKey, FeatureManager.DEFAULT_MENU, manager::setMenuKey));
         bindings.add(new Binding(null, t("masterKey"), manager::masterKey, FeatureManager.DEFAULT_MASTER, manager::setMasterKey));
+        // A feature the cheat restriction withholds has no binding here: not listed, not named in a conflict.
         for (Feature f : manager.features())
-            bindings.add(new Binding(f, name(f), () -> manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
+            if (!manager.withheld(f)) bindings.add(new Binding(f, name(f), () -> manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
         if (revealId != null) page = SettingRows.revealTab(revealId, byId, OPEN, page);
         if (!pages().contains(page)) page = Catalog.CATEGORIES.get(0);
+        cheatsHidden = manager.cheatsHidden();
 
         // A narrow centered panel reads cleaner than one stretched across a wide window.
         pw = Math.min(width - 16, 420);
@@ -135,7 +138,15 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         field.setMaxLength(128);
         field.setText(query);
         field.setPlaceholder(Text.literal(t("search_hint").getString()).withColor(Theme.FAINT));
-        field.setChangedListener(value -> { query = value; dirty = true; target = 0; });
+        // Vanilla reports cursor moves as changes too (setCursor calls the listener with the same text), and the Field
+        // wrapper moves the cursor on its first frame; only a new text starts a search, or that first frame would
+        // undo the scroll init restored (Details jumping to its feature, a tab's remembered place).
+        field.setChangedListener(value -> {
+            if (value.equals(query)) return;
+            query = value;
+            dirty = true;
+            target = 0;
+        });
         search = new Field(field);
         search.tip(t("search"), t("search_words"));
         int right = px + pw - PAD;
@@ -151,7 +162,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         for (String id : pages()) labels += textRenderer.getWidth(pageLabel(id).getString());
         int pad = Math.max(4, Math.min(12, (right - cx - 12 - labels) / pages().size()));
         int x = cx;
-        for (String id : Catalog.CATEGORIES) x = tab(id, x, pad);
+        for (String id : tabs()) x = tab(id, x, pad);
         int ux = right;
         for (String id : List.of("keys")) {
             int w = textRenderer.getWidth(pageLabel(id).getString()) + pad;
@@ -210,8 +221,16 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     private void place(Node n, int x, int y, int w, int h) { n.x = x; n.y = y; n.w = w; n.h = h; chrome.add(n); }
 
     private List<String> pages() {
-        var out = new ArrayList<>(Catalog.CATEGORIES);
+        var out = new ArrayList<>(tabs());
         out.add("keys");
+        return out;
+    }
+
+    /** Feature tabs shown: all but the cheat tab while the cheat restriction hides it. */
+    private List<String> tabs() {
+        if (!manager.cheatsHidden()) return Catalog.CATEGORIES;
+        var out = new ArrayList<>(Catalog.CATEGORIES);
+        out.remove(Catalog.CHEAT);
         return out;
     }
 
@@ -296,11 +315,9 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         boolean searching = !query.isBlank();
         if (!searching && page.equals("keys")) keysPage();
         else {
-            var all = new ArrayList<>(searching ? Catalog.CATEGORIES : List.of(page));
-            if (searching) for (Feature f : byId.values()) if (!all.contains(categoryOf(f))) all.add(categoryOf(f));
-            for (String category : all) listCategory(category, searching);
-            if (!searching && page.equals("general") || searching && matches(tierWords()))
-                tierLines();
+            // A search covers the tabs shown; every feature falls in one of them (Catalog), so a hidden cheat tab
+            // stays hidden.
+            for (String category : searching ? tabs() : List.of(page)) listCategory(category, searching);
             if (!searching && page.equals("general") || searching && matches(interfaceWords()))
                 interfaceLines();
             if (lines.isEmpty()) lines.add(new TextLine(t(searching ? "no_results" : "empty"), Theme.MUTED, 0, false));
@@ -358,7 +375,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         lines.add(new TextLine(t("keys_hint"), Theme.FAINT, 0, false));
         lines.add(new HeaderLine(t("general_keys")));
         for (Binding b : bindings) if (b.feature == null) lines.add(new KeyLine(b));
-        for (String category : Catalog.CATEGORIES) {
+        for (String category : tabs()) {
             var rows = new ArrayList<Line>();
             var sorted = new ArrayList<Binding>();
             for (Binding b : bindings) if (b.feature != null && categoryOf(b.feature).equals(category)) sorted.add(b);
@@ -379,28 +396,6 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         public String category() { return "general"; }
         public boolean listed() { return false; }
         public void execute() {}
-    }
-
-    /** Holder that lets SettingRows show the cheat tier locks (FeatureManager.tierSettings) as mc.feature.cheat_tiers.*. */
-    private record TierLocks(List<Setting<?>> settings) implements ActionFeature {
-        public String id() { return "cheat_tiers"; }
-        public String category() { return "general"; }
-        public boolean listed() { return false; }
-        public void execute() {}
-    }
-
-    private String tierWords() {
-        var words = new StringBuilder(t("tiers").getString()).append(' ').append(t("tiers_hint").getString());
-        for (Setting<?> s : manager.tierSettings()) words.append(' ').append(Text.translatable("mc.feature.cheat_tiers." + s.id()).getString());
-        return words.toString();
-    }
-
-    /** Cheat tiers (2.3), before the interface section of the General tab: what the tiers mean, then the two locks. */
-    private void tierLines() {
-        if (!lines.isEmpty()) lines.get(lines.size() - 1).gap += 6;
-        lines.add(new HeaderLine(t("tiers")));
-        lines.add(new TextLine(t("tiers_hint"), Theme.MUTED, 0, false));
-        settingRows.append(lines, new TierLocks(manager.tierSettings()), 0, null, OPEN, () -> dirty = true);
     }
 
     /** Everything the interface section answers to in a search. */
@@ -547,10 +542,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
         final Feature f;
         final Node main, pin;
         final String openKey, caption;
-        /** Short tier tag drawn after the title (2.3); null for vanilla assist, which needs no mark. */
-        final CheatTier tier;
-        private String cachedKey, shortcut, title, tag;
-        private boolean cachedLock;
+        private String cachedKey, shortcut, title;
         private int cachedSpace, shortcutWidth, titlePixels;
         /** Set by paint, read by the Pin drawn after it. */
         boolean hovered;
@@ -559,15 +551,13 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             openKey = "f:" + f.id();
             caption = name(f).getString();
             this.f = f; this.depth = depth;
-            var level = manager.tier(f);
-            tier = level == CheatTier.VANILLA ? null : level;
             if (f instanceof ToggleFeature) {
                 main = new Switch(() -> manager.enabled(f), () -> manager.setEnabled(f, !manager.enabled(f)));
-                main.tip(() -> List.of(!manager.unlocked(f) ? t("tier_locked_hint")
-                        : manager.enabled(f) ? t(manager.active(f) ? "state_running" : "state_waiting") : t("state_off")));
-            } else if (f instanceof ActionFeature) {
+                main.tip(() -> List.of(manager.enabled(f) ? t(manager.active(f) ? "state_running" : "state_waiting") : t("state_off")));
+            } else if (f instanceof ActionFeature && f != ClickGui.cursor()) {
+                // Cursor mode works only from its key over the game, so its row has no Run button (see ClickGui.Cursor).
                 main = new Button(t("run"), null, () -> manager.trigger(f)).tip(() -> List.of(!manager.master() ? t("paused")
-                        : !manager.unlocked(f) ? t("tier_locked_hint") : f.requiresWorld() && client.world == null ? t("world") : t("open_hint")));
+                        : f.requiresWorld() && client.world == null ? t("world") : t("open_hint")));
             } else {
                 main = null;
             }
@@ -588,7 +578,7 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             if (main instanceof Switch) right(main, x + w - 4, y, 18, 10);
             else if (main != null) {
                 right(main, x + w - 4, y, runWidth, 12);
-                main.enabled = manager.master() && manager.unlocked(f) && (!f.requiresWorld() || client.world != null);
+                main.enabled = manager.master() && (!f.requiresWorld() || client.world != null);
             }
             if (pin != null) right(pin, main == null ? x + w - 4 : main.x - 4, y, 11, 11);
         }
@@ -603,31 +593,25 @@ public final class ModularCircuitScreen extends Screen implements Themed {
             String key = manager.key(f);
             int space = edge(x, w) - x;
             // Scrolling changes absolute positions, not available width. Rebinding may change both labels.
-            boolean locked = !manager.unlocked(f);
-            if (!key.equals(cachedKey) || space != cachedSpace || locked != cachedLock) {
+            if (!key.equals(cachedKey) || space != cachedSpace) {
                 cachedKey = key;
                 cachedSpace = space;
-                cachedLock = locked;
-                tag = tier == null ? "" : (locked ? t("tier_locked") : Text.translatable("mc.tier.short." + tier.name().toLowerCase(Locale.ROOT))).getString();
                 shortcut = key.isBlank() ? "" : Theme.fit(key.replace(",", "+"), Math.min(90, w / 4));
                 shortcutWidth = textRenderer.getWidth(shortcut);
                 if (space - shortcutWidth <= 48) shortcut = "";
-                int limit = space - (shortcut.isEmpty() ? 0 : shortcutWidth + 8) - (tag.isEmpty() ? 0 : textRenderer.getWidth(tag) + 8);
+                int limit = space - (shortcut.isEmpty() ? 0 : shortcutWidth + 8);
                 title = Theme.fit(caption, limit - 12);
                 titlePixels = textRenderer.getWidth(title);
             }
             if (!shortcut.isEmpty()) Theme.text(ctx, shortcut, x + space - shortcutWidth, y + 4, Theme.FAINT);
-            Theme.text(ctx, title, x + 6, y + 4, cachedLock ? Theme.FAINT : on || open || hover ? Theme.TEXT : Theme.MUTED);
+            Theme.text(ctx, title, x + 6, y + 4, on || open || hover ? Theme.TEXT : Theme.MUTED);
             boolean dotted = modifiedDeep(f);
             if (dotted) dot(ctx, x + 9 + titlePixels, y + 7);
-            // The tier tag follows the title (and the modified dot), faint so it reads as a note, not a control.
-            if (!tag.isEmpty()) Theme.text(ctx, tag, x + 6 + titlePixels + (dotted ? 10 : 6), y + 4, cachedLock ? Theme.DANGER : Theme.FAINT);
         }
         @Override List<Text> tip(int mx, int my) {
             Node first = pin != null ? pin : main;
             if (first != null && mx > first.x - 4) return null;
-            if (tier == null) return List.of(name(f), desc(f), t("row_hint"));
-            return List.of(name(f), desc(f), t("tier_row", Text.translatable("mc.tier." + tier.name().toLowerCase(Locale.ROOT))), t("row_hint"));
+            return List.of(name(f), desc(f), t("row_hint"));
         }
         @Override boolean click(double mx, double my, int button) {
             if (button == 0) { toggle(); return true; }
@@ -836,6 +820,12 @@ public final class ModularCircuitScreen extends Screen implements Themed {
     // ======================================================================================================
 
     @Override public void tick() {
+        // Permission level 2 granted or taken, or the restriction command, while the screen is open: lay out again.
+        if (cheatsHidden != manager.cheatsHidden()) {
+            SCROLL.put(page, target);
+            clearAndInit();
+            return;
+        }
         if (dirty && recording == null) rebuild();
     }
 
