@@ -1,6 +1,6 @@
 # Source API
 
-Implement one interface in `tw.yuyue.modularcircuit.api` and register a single instance before configuration loads. Rebuild the project to include your contribution.
+Implement one interface in `tw.yuyue.origo.api` and register a single instance before configuration loads. Rebuild the project to include your contribution.
 
 | Interface | Callbacks |
 | --- | --- |

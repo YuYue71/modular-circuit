@@ -14,9 +14,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew --no-daemon clean build
       - name: Check mod metadata
-        run: jar tf build/libs/modular-circuit-*+mc1.20.4.jar | grep -Fx fabric.mod.json
+        run: jar tf build/libs/origo-*+mc1.20.4.jar | grep -Fx fabric.mod.json
       - uses: actions/upload-artifact@v4
         with:
-          name: modular-circuit
-          path: build/libs/modular-circuit-*+mc1.20.4.jar
+          name: origo
+          path: build/libs/origo-*+mc1.20.4.jar
           if-no-files-found: error

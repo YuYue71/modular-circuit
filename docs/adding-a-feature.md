@@ -1,14 +1,14 @@
 # Add a feature
 
-Create `src/main/java/tw/yuyue/modularcircuit/SignalLabel.java`. This example displays a configurable reference value in the HUD.
+Create `src/main/java/tw/yuyue/origo/SignalLabel.java`. This example displays a configurable reference value in the HUD.
 
 ```java
-package tw.yuyue.modularcircuit;
+package tw.yuyue.origo;
 
 import java.util.List;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import tw.yuyue.modularcircuit.api.*;
+import tw.yuyue.origo.api.*;
 
 public final class SignalLabel implements ToggleFeature, HudRenderer {
     private final Setting<Integer> power = Setting.integer("power", 7, 0, 15);
@@ -39,4 +39,4 @@ For delays, intervals or cooldowns, use `Setting.millis("delay_ms", 250, 0, 5000
 
 Run `./gradlew runClient`, enter a world and enable Reference signal. Click its row to change Level. Y + X should hide the value and restore it on the next press.
 
-For an independent tool window, see [PriorityCalculator](../src/main/java/tw/yuyue/modularcircuit/calculator/PriorityCalculator.java). Implement ScreenProvider and pass the supplied parent to your screen. Restore it in close().
+For an independent tool window, see [PriorityCalculator](../src/main/java/tw/yuyue/origo/calculator/PriorityCalculator.java). Implement ScreenProvider and pass the supplied parent to your screen. Restore it in close().

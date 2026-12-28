@@ -1,6 +1,6 @@
-# Modular Circuit
+# 原初 Origo
 
-[![Build](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml/badge.svg)](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml)
+[![Build](https://github.com/YuYue71/origo/actions/workflows/build.yml/badge.svg)](https://github.com/YuYue71/origo/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Fabric](https://img.shields.io/badge/Fabric-client-475569)
 
@@ -12,7 +12,7 @@
 
 ### 專案簡介
 
-Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在同一份清單搜尋紅石工具, 調整快捷鍵, 也能用總開關暫停功能並保留偏好. 伺服器無須安裝.
+原初 (英文名 Origo, 原名 Modular Circuit) 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在同一份清單搜尋紅石工具, 調整快捷鍵, 也能用總開關暫停功能並保留偏好. 伺服器無須安裝.
 
 專案持續維護, 將逐步擴充模擬電路, 數位電路與訊號編碼工具, 並規劃支援更多 Minecraft 版本. 實際支援範圍以你選用的建置為準.
 
@@ -30,13 +30,13 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
   - 方塊面方位貼在準星所指方塊的四個側面.
   - 有畫框的疊加功能可各自選擇完整外框, 虛線框, 角落框, 半透明填色或縮小內框, 顏色可用原色, 自訂顏色或 RGB, RGB 可選循環閃爍, 平滑循環, 呼吸燈, 閃爍, 波浪或跳色等效果並調整變換速度, 並可加上發光效果. 疊加層圖例列出正在繪製的功能, 疊加層聚焦快捷鍵可輪流突顯其中一個並淡化其他. 通用功能分頁的通用視覺外觀可一次調整所有疊加的不透明度, 背景, 穿牆, 框型, 顏色, RGB 效果與速度, 發光與線寬; 各功能的外觀設定也能各自調整線寬, 實體資訊的引導線等細線也能加粗. 加粗的外框在轉角處會接合, 相鄰方塊共用的邊只畫一次.
   - 環境與預測類功能全部依客戶端已載入的資料推估.
-- **輔助功能**. 穿透實體挖掘, 偽潛行, 自動騎乘, 液體表面放置, 視角鎖定, 終界使者對視防護, 自動不死圖騰, 副手快速切換與鞘翅 / 胸甲切換 (自動展開鞘翅列在它底下, 仍是獨立開關). 採集有空中放置 (不需授權), 定點重複挖掘與連鎖挖掘 (生存模式可用). 工地與範本有液體填充, 防生怪鋪設 (先預覽, 可選擇方塊種類, 按鍵確認後放置), 告示牌範本, 自動寫書 (在遊戲內管理文稿, 檔案放在 `config/modular_circuit/books/`) 與自動命名牌. 另有自動釣魚, 音符盒演奏 (文字樂譜, NBS 與 MIDI, 支援音名, 和弦記號與琶音, 音域外的音自動換樂器或移八度, 在遊戲內管理與轉檔歌曲, 每首歌可調整各聲部的樂器或靜音, 可從背包建造音符盒舞台, 另有可疊加或分割樂器的鋼琴鍵盤可親手彈奏; 以封包直接調音與演奏, 只能在生存模式), 翻箱倒櫃與靈魂出竅. 自動施工不會碰紅石元件.
+- **輔助功能**. 穿透實體挖掘, 偽潛行, 自動騎乘, 液體表面放置, 視角鎖定, 終界使者對視防護, 自動不死圖騰, 副手快速切換與鞘翅 / 胸甲切換 (自動展開鞘翅列在它底下, 仍是獨立開關). 採集有空中放置 (不需授權), 定點重複挖掘與連鎖挖掘 (生存模式可用). 工地與範本有液體填充, 防生怪鋪設 (先預覽, 可選擇方塊種類, 按鍵確認後放置), 告示牌範本, 自動寫書 (在遊戲內管理文稿, 檔案放在 `config/origo/books/`) 與自動命名牌. 另有自動釣魚, 音符盒演奏 (文字樂譜, NBS 與 MIDI, 支援音名, 和弦記號與琶音, 音域外的音自動換樂器或移八度, 在遊戲內管理與轉檔歌曲, 每首歌可調整各聲部的樂器或靜音, 可從背包建造音符盒舞台, 另有可疊加或分割樂器的鋼琴鍵盤可親手彈奏; 以封包直接調音與演奏, 只能在生存模式), 翻箱倒櫃與靈魂出竅. 自動施工不會碰紅石元件.
   - **翻箱倒櫃** (原名容器搜尋). 設定要找的物品後 (輸入物品名稱或 ID, 或手持物品按快捷鍵設定), 經過時就會穿牆標記裝有該物品的容器, 界伏盒與收納袋內的物品也會計入. 單人遊戲與 LAN 主機直接讀取整合伺服器. 在你擁有 2 級權限的伺服器上, 以 F3+I 相同的方式查詢方塊 NBT, 不會有聲響. 其他伺服器只能記住你打開過的容器, 另有選用的自動開啟, 會逐一開關約 5 格內的容器, 每個只開一次, 在同一次連線中走遠或去其他維度再回來也不重開 (預設關閉; 其他玩家看得到箱蓋動作, 豬布林會生氣, 反作弊可能偵測). 搜尋半徑最多 64 格, 從未打開過的戰利品箱屬於未知.
   - 靈魂出竅讓視角離開身體自由飛行, 移動鍵可操控鏡頭或身體, 左右鍵由身體對鏡頭或身體的準星執行.
 - **原版修正**. 互動防誤觸, 無水激流 (沒有水或雨也能使用激流三叉戟, 落地時照常受摔落傷害), 方塊同步校驗 (標記已破壞但伺服器尚未確認的方塊), Boss 血條合併, 名稱替換, 音效過濾, 隱藏畫面效果, 伽瑪值覆寫, 傳送門內介面與關閉音階盒調音 (右鍵照樣發聲並觸發偵測器, 音高不變).
 - **輔助工具**. 紅石示波器 (訊號邊緣通知列在它底下, 另有事件時間軸), 優先級排列產生器, 進制與位元計算器, 時脈頻率計算器, 容器訊號計算器, 珍珠炮計算器, 訊號編碼與多工, 比較器鏈模擬與邏輯化簡器 (另有真值表與卡諾圖).
 - **通用功能**. 快捷面板, 游標模式, 指令巨集 (為常用指令命名, 錄製組合鍵並設定使用範圍和執行前確認), 指令輪盤, 自動重連 (封禁, 白名單與踢出不重連), 防閒置踢出, TPS 監視, 連線診斷紀錄, 效能監視 (列出各功能每秒耗時) 與通用視覺外觀.
-- **作弊功能**. 改變原版移動, 戰鬥與施工規則的功能集中在這個分頁. 是否顯示只看你的權限等級, 和世界或伺服器的其他設定無關: 權限等級低於 2 時 (一般玩家是 0, 2 級起可以使用 /gamemode 這類指令), 整個分頁會隱藏, 搜尋, 快捷鍵分頁與快捷面板裡也看不到, 裡面的功能暫停, 開關與快捷鍵都保留, 拿到 2 級以上的權限後自動恢復. 在聊天欄輸入 `/Modular_Circuit CheatingRestrictions false` 可關閉這個限制, 權限不足也能使用, 輸入 `true` 重新開啟; 設定會保留到下次修改. 這個指令只在你的客戶端執行, 不會送到伺服器.
+- **作弊功能**. 改變原版移動, 戰鬥與施工規則的功能集中在這個分頁. 是否顯示只看你的權限等級, 和世界或伺服器的其他設定無關: 權限等級低於 2 時 (一般玩家是 0, 2 級起可以使用 /gamemode 這類指令), 整個分頁會隱藏, 搜尋, 快捷鍵分頁與快捷面板裡也看不到, 裡面的功能暫停, 開關與快捷鍵都保留, 拿到 2 級以上的權限後自動恢復.
   - 移動. 飛行, 鞘翅巡航 (水平與垂直速度最高 50 格/刻; 伺服器端的滑翔即將撞牆時會先結束那次滑翔, 短暫下墜後自動重新展開, 貼著牆滑翔不受影響, 不開免疫摔落傷害也不會受撞擊傷害, 陡峭俯衝除外, 伺服器上定格面向約 2 格內的牆時也偶爾會撞傷; 另有定格模式: 沒按鍵時停在空中, 開著介面也一樣, 只隨方向鍵, 跳躍與潛行移動, 最高 50 格/刻; 伺服器上鞘翅仍在滑翔, 照常耗損, 也不會因浮空被踢, 滑翔被結束後定格會立刻重新展開; 單人遊戲不會因浮空踢人, 定格會直接結束伺服器端的滑翔, 不會撞牆受傷, 鞘翅也不耗損; 在伺服器上由伺服器限速保持在原版移動檢查之內; 滑翔或定格時快速雙擊跳躍可收起鞘翅, 之後的墜落到落地前都受保護), 激流加速, 免疫摔落傷害, 防擊退, 移動加速 (倍率最高 255, 不會拉寬視角), 爬牆, 自動上階 (高度最高 255), 跳躍加高 (最高 255 格), 水上行走 (可加上岩漿或所有液體), 免疫減速 (蜘蛛網, 甜漿果叢, 細雪, 靈魂沙, 蜂蜜與史萊姆), 無視液體阻力 (在水底以陸地速度行走) 與短距瞬移 (按一下立刻移動最多 64 格, 可選穿過方塊). 免疫摔落傷害是獨立功能, 也可防止鞘翅撞牆傷害; 飛行, 鞘翅巡航, 激流加速與爬牆會自動防摔, 不需另外設定.
   - 戰鬥. 碰撞箱擴展, 殺戮光環, 自動暴擊, 輔助瞄準, 自動終界水晶, 自動床爆與自動重生錨. 殺戮光環的範圍最高 6 格, 可選擇一次攻擊範圍內所有目標. 輔助瞄準可個別啟用弓, 弩, 三叉戟與雪球, 雞蛋, 終界珍珠, 藥水, 經驗瓶, 依原版逐刻彈道並預判目標移動, 目標很多時仍能鎖定. 戰鬥功能不需要伺服器支援. 爆炸類會拒絕對自己傷害過大的位置.
   - 施工與採集. 自動搭路 (會預測落腳處, 兩側皆為空氣也能銜接), 快速使用 (按住重複放置與破壞, 不受原版間隔限制; 弓, 弩與三叉戟依蓄力時間自動放出, 已取代快速連射), 觸及距離, 隔牆開箱與加速挖掘 (可縮短連續挖掘的冷卻, 單人遊戲的挖掘加速最高 128 級).
@@ -48,14 +48,14 @@ Modular Circuit 是 Minecraft Java 版的 Fabric 客戶端模組. 你可以在�
 ### 安裝與更新
 
 1. **確認遊戲實例**. 在啟動器查看你要使用的 Minecraft 版本與模組載入器. 同一台電腦的不同實例可以使用不同版本.
-2. **選擇相符的檔案**. 在 [Releases](https://github.com/YuYue71/modular-circuit/releases) 查找符合該實例的 JAR. 若尚無合適的發行檔, 可在 [GitHub Actions](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml) 選擇本庫成功的建置, 核對該次提交支援的遊戲版本後下載並解壓縮 `modular-circuit` 產物. 也可以自行建置.
+2. **選擇相符的檔案**. 在 [Releases](https://github.com/YuYue71/origo/releases) 查找符合該實例的 JAR. 若尚無合適的發行檔, 可在 [GitHub Actions](https://github.com/YuYue71/origo/actions/workflows/build.yml) 選擇本庫成功的建置, 核對該次提交支援的遊戲版本後下載並解壓縮 `origo` 產物. 也可以自行建置.
 3. **核對相依需求**. 依所選檔案的發行說明或 JAR 內的 `fabric.mod.json` 查看 `depends`. 使用與該遊戲版本相容的 Java, [Fabric Loader](https://fabricmc.net/use/installer/), [Fabric API](https://modrinth.com/mod/fabric-api) 和 [MaLiLib](https://modrinth.com/mod/malilib). 從原始碼建置時, 請查看對應提交的 [模組宣告](src/main/resources/fabric.mod.json) 和 [建置設定](gradle.properties).
 4. **安裝到客戶端**. 關閉遊戲, 將模組 JAR 和所需的前置模組放進該實例的 `mods` 目錄. Prism Launcher 使用者也可以在實例的模組頁面加入檔案. 請勿將原始碼壓縮檔或 `-sources.jar` 當作模組安裝.
-5. **進入世界驗證**. 輸入 `/modularcircuit`. 若能看到管理清單, 就可以選取工具開始使用.
+5. **進入世界驗證**. 輸入 `/origo`. 若能看到管理清單, 就可以選取工具開始使用.
 
 Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依說明選用一個 JAR.
 
-**更新時**先備份 `config/modular_circuit/`, 再停用或移出舊 JAR. 每個實例只保留一份啟用的 Modular Circuit. 跨遊戲版本更新時, 建議先複製實例測試, 並重新核對所有相依需求. 版本變更可查閱 [CHANGELOG](CHANGELOG.md).
+**更新時**先備份 `config/origo/`, 再停用或移出舊 JAR. 每個實例只保留一份啟用的原初. **3.1.0 改名**: 模組由 Modular Circuit 改名為原初, 遊戲內一律顯示英文名 Origo, 設定資料夾改為 `config/origo/`. 第一次啟動 3.1.0 時會把舊的 `config/modular_circuit/` 整份複製過來, 設定, 快捷鍵, 指令, 歌曲與其他檔案都會沿用, 舊資料夾保留不動. 舊版 JAR 可以移除, 留著也只會載入 Origo, 舊版會被略過. 跨遊戲版本更新時, 建議先複製實例測試, 並重新核對所有相依需求. 版本變更可查閱 [CHANGELOG](CHANGELOG.md).
 
 **只需客戶端**. 所有功能只靠本模組運作, 伺服器不需安裝任何元件, 也不需授權. 2.0 移除了 1.5.1 的選用伺服端元件, 伺服器上的 `modular-circuit-<版本>-server.jar` 與 `config/modular_circuit/server.json` 可以刪除. 在專用伺服器使用飛行時, 伺服器需在 `server.properties` 設定 `allow-flight=true`, 否則原版會因飛行踢出. 伺服器自身的檢查與反作弊插件仍然有效, 請只在自己或允許的伺服器使用移動與戰鬥功能.
 
@@ -65,7 +65,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 | --- | --- |
 | `Y + C` | 按住 Y 再按 C, 開啟管理清單 |
 | `Y` | 單按 Y 再放開, 暫停或恢復功能, 保留個別設定 |
-| `/modularcircuit` | 使用客戶端指令開啟清單, 適合快捷鍵衝突時使用 |
+| `/origo` | 使用客戶端指令開啟清單, 適合快捷鍵衝突時使用. 舊的 `/modularcircuit` 仍可使用 |
 
 點功能列可展開說明, 快捷鍵與設定, 底部的 **說明** 可看完整介紹與用法. 點選快捷鍵欄位, 按下組合鍵後放開即可儲存. 錄製時按 `Backspace` 清除, 按 `Esc` 取消. 右鍵設定項可單項重設. 自動化的時間設定一律以毫秒計, 可輸入 `250`, `250ms`, `2gt`, `1rt` 或 `0.5s`, 舊版以刻或秒儲存的設定會自動換算. 按住移動等遊戲按鍵時, 快捷鍵也會觸發. 右上角的重設圖示只重設目前分頁已修改的功能, 重設前會再次確認. 毛玻璃背景可在 **通用功能** 分頁最下方關閉, 搭配光影顯示異常時使用.
 
@@ -84,7 +84,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 
 新增或編輯指令時點 **巨集**. 每行一步, 指令可省略開頭的 `/`. 空行和以 `#` 開頭的註解行會略過. 編輯框最多 65536 字元, 每份最多 128 個有效行. 每條指令不含開頭的 / 最多 255 字元, @message 後的本機文字最多 1024 字元. 點上方模式按鈕切換, 再點 **套用**. 設定名稱, 頁面與格位或直接快捷鍵後 **儲存**. 指令以明文保存在本機, 請勿輸入密碼.
 
-- **全部執行** 依序執行各步驟. **間隔執行** 在兩條伺服器指令之間額外等待 1-72000 個客戶端遊戲刻, 預設 10. 再次觸發同一巨集或輸入 `/modularcircuit cancel` 可取消剩餘指令. 停用功能, 切換世界或斷線也會停止.
+- **全部執行** 依序執行各步驟. **間隔執行** 在兩條伺服器指令之間額外等待 1-72000 個客戶端遊戲刻, 預設 10. 再次觸發同一巨集或輸入 `/origo cancel` 可取消剩餘指令. 停用功能, 切換世界或斷線也會停止.
 - **逐次輪替** 每次觸發發送下一條, 到底後回到第一條. **隨機執行** 每次抽一條. **填入聊天框** 只填入第一條, 由你決定是否送出.
 - 客戶端無法保證伺服器在同一刻完成所有指令. 伺服器可能限速或拒絕個別指令, 已發送的指令不會回滾. 請依伺服器規則設定間隔.
 - 編輯指令時按 TAB 補全指令與 @ 控制行. 說明列會解釋游標所在的參數, 列出可接的關鍵字 (含 Carpet 等模組指令), 並說明原版指令與子指令. 執行前可預覽指令的影響範圍, 送出後會標示範圍並附上伺服器回應.
@@ -106,7 +106,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 
 在 **通用功能 > 指令巨集** 開啟開關, 展開設定, 開啟指令編輯器後選 **新增**. 輸入名稱與指令 (例如 `/time query daytime`), 點 **未綁定** 錄製組合鍵並儲存. 回到遊戲後按組合鍵, 確認才會送出. 功能清單那一列的快捷鍵控制整組綁定的開關.
 
-新增時預設限目前世界或伺服器, 可改為所有單人世界或不限範圍. 可逐筆關閉確認. 伺服器未列出的指令仍會詢問, 能否執行由伺服器決定. 模組會檢查內部組合鍵衝突. 指令以純文字保存在 `config/modular_circuit/commands.json` 和備份中, 請勿填入密碼. 重設開關會保留清單, 可在設定內逐筆刪除.
+新增時預設限目前世界或伺服器, 可改為所有單人世界或不限範圍. 可逐筆關閉確認. 伺服器未列出的指令仍會詢問, 能否執行由伺服器決定. 模組會檢查內部組合鍵衝突. 指令以純文字保存在 `config/origo/commands.json` 和備份中, 請勿填入密碼. 重設開關會保留清單, 可在設定內逐筆刪除.
 
 #### 試用計算工具
 
@@ -141,14 +141,14 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 1. 在 **作弊功能 > 操作錄製與回放** 按開始記錄或追加記錄. 再次開啟同一面板會停止錄製或暫停重播. 可綁一組快捷鍵. 記錄位置, 朝向, 物品與客戶端刻間隔, 右鍵記錄操作意圖.
 2. 開啟重播面板檢查順序, 選擇單步, 單次或循環及速度. 相對座標以開始重播時的玩家方塊位置平移. 先在測試世界確認, 重播會實際互動, 消耗物品或破壞方塊. 遵守伺服器規則, 僅匯入可信檔案.
 3. 回到錄製起點附近, 確認路線安全. 飛行路段可在伺服器已允許飛行時自動起飛, 權限不足會暫停. 暫停時不會在空中強制關閉飛行. 設定預設啟用移動和自動選物. 重播用原版按鍵輸入跟隨路點, 優先選原快捷欄格位, 再按物品 ID 和資料搜尋其他快捷欄格位, 不搬動背包物品或代換副手. 新記錄預設嚴格比對 NBT, 包括附魔與耐久. 舊步驟僅比對 ID. 匯入與匯出在背景執行, 可取消, 請等候完成才退出遊戲. 手動移動可暫停. 最早的序列沒有移動資料. 路點也佔用記錄上限, 飛行和跳躍受地形與遊戲物理影響. 若距離, 目標, 面向或手持品不符會暫停. 破壞限創造模式或可瞬間破壞的方塊. 每客戶端刻最多一個動作. 開啟重播面板可暫停, 關閉總開關會停止.
-4. 設定中可設定記錄上限 1-2147483647, 預設 2048. 長序列使用磁碟暫存, 容量與處理時間視裝置而定. 離開前以新檔名匯出到 `config/modular_circuit/sequences/`. 匯入會取代目前序列, 不會自動播放.
+4. 設定中可設定記錄上限 1-2147483647, 預設 2048. 長序列使用磁碟暫存, 容量與處理時間視裝置而定. 離開前以新檔名匯出到 `config/origo/sequences/`. 匯入會取代目前序列, 不會自動播放.
 5. 送出前目標或物品尚未同步時最多重試 3 次. 送出後等待原版回應與可觀察變化, 不重送. 逾時或無法驗證時停止, 請先核對現場再繼續. 斷線取消, 重連不自動恢復. 等待回應會拉長實際間隔.
 
 #### 紅石示波器
 
 為工具綁定快捷鍵後, 指向元件開啟, 選擇 C1-C4 並固定目標. 逐個設定探針後按開始. 可選自動, 比較器類比值或一般受電, 並切換數值波形與邏輯高低位. 調整探針或來源會清空歷史並停止取樣. 關閉面板後繼續取樣, 切換世界或關閉總開關會清除探針與歷史.
 
-每客戶端刻取樣一次, 保留最近 4096 筆. 選擇通道及觸發閾值, 上升沿或下降沿觸發後再取樣 32 筆自動暫停. 游標可查值, T 為週期, W 為高電位脈寬, 通道差為下一通道減目前通道的最近上升沿時間. 缺值留空. 封包延遲, 估算值與同刻內的變化會影響讀值. CSV 存在 `config/modular_circuit/scope/`.
+每客戶端刻取樣一次, 保留最近 4096 筆. 選擇通道及觸發閾值, 上升沿或下降沿觸發後再取樣 32 筆自動暫停. 游標可查值, T 為週期, W 為高電位脈寬, 通道差為下一通道減目前通道的最近上升沿時間. 缺值留空. 封包延遲, 估算值與同刻內的變化會影響讀值. CSV 存在 `config/origo/scope/`.
 
 **事件時間軸**. 開始取樣後按 **事件**. 單人模式顯示探針的方塊寫入, 鄰居更新 (來源 -> 目標), 計劃刻與方塊事件的請求, 處理及結果 (類型/資料). GT:序號只計該遊戲刻內觀察到的事件. 請求可能被合併. <- # 指向執行中的上層事件, 並非完整因果鏈. 本機取樣另列邊沿及脈寬, CT# 對應波形取樣序號, 單人事件與 TIS 文字以接收時的下一筆取樣編號對照, 不代表伺服器時間. 點行切換書籤, 懸停查細節. 暫停後可依來源或通道翻頁. 最近 2048 筆與書籤僅存在記憶體, 清除歷史時一併移除. CSV 仍只匯出波形.
 
@@ -173,7 +173,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 #### 演奏音符盒歌曲
 
 1. 在觸及範圍內放好音符盒, 上方保持空氣. 音符盒下方的方塊決定樂器, 例如泥土是豎琴, 木板是貝斯, 金磚是鐘.
-2. 把歌曲放進 `config/modular_circuit/notebot/`: 文字樂譜 (`.txt`), Note Block Studio (`.nbs`) 或 MIDI (`.mid`). 也可在音符盒演奏一列按 **開啟**, 在遊戲內新增, 編寫, 改名, 刪除與選擇歌曲. NBS 與 MIDI 只能檢視摘要, 按 **轉成文字樂譜** 可另存一份能編輯的副本.
+2. 把歌曲放進 `config/origo/notebot/`: 文字樂譜 (`.txt`), Note Block Studio (`.nbs`) 或 MIDI (`.mid`). 也可在音符盒演奏一列按 **開啟**, 在遊戲內新增, 編寫, 改名, 刪除與選擇歌曲. NBS 與 MIDI 只能檢視摘要, 按 **轉成文字樂譜** 可另存一份能編輯的副本.
 3. 開啟音符盒演奏. 它先把需要的音符盒調到對應的音再開始演奏. 紅框是還沒調好的音符盒, 綠框是已調好的, 剛敲響的會變橘色. 音符盒不夠時, 聊天欄會列出各樂器缺幾個, 並優先保留最常用的音.
 
 文字樂譜每行是 `時間 音...`, 例如:
@@ -222,18 +222,18 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 | 啟動器提示缺少依賴 | 對照錯誤訊息與該 JAR 的 `depends`, 確認所有檔案屬於同一個遊戲版本與載入器. |
 | 按 P 開啟其他介面 | 用指令開啟清單並改綁快捷鍵. 若從獨立版計算器升級, 可先停用舊模組. |
 | 找不到計算器 | 選擇 **輔助工具** 分頁, 或清空搜尋後直接輸入名稱. |
-| 作弊功能分頁不見了 | 權限等級低於 2 時會隱藏. 請伺服器管理員給予 2 級以上的權限, 或在聊天欄輸入 `/Modular_Circuit CheatingRestrictions false`. |
+| 作弊功能分頁不見了 | 權限等級低於 2 時會隱藏. 請伺服器管理員給予 2 級以上的權限. |
 | 戰鬥功能沒有動作 | 檢查目標類型 (玩家, 敵對生物, 其他生物) 與範圍設定. 按住攻擊或使用鍵時自動操作會暫停. |
 | 工具無法啟動 | 檢查總開關, 關閉聊天輸入欄後再試. 部分功能需要先進入世界. |
-| 想復原設定 | 關閉遊戲並另存目前的 `config/modular_circuit/config.json`. 若有可用的 `config.json.bak`, 可將副本還原為 `config.json`. |
+| 想復原設定 | 關閉遊戲並另存目前的 `config/origo/config.json`. 若有可用的 `config.json.bak`, 可將副本還原為 `config.json`. |
 
-如需[回報問題](https://github.com/YuYue71/modular-circuit/issues), 請附上遊戲, 載入器, 模組及相依模組版本, 重現步驟, 預期與實際結果, 以及已移除個人資訊的相關紀錄.
+如需[回報問題](https://github.com/YuYue71/origo/issues), 請附上遊戲, 載入器, 模組及相依模組版本, 重現步驟, 預期與實際結果, 以及已移除個人資訊的相關紀錄.
 
 ### 建置與擴充
 
 依所選提交的 [Gradle 建置檔](build.gradle) 準備相容的 JDK. 在專案根目錄執行 Windows 的 `.\gradlew.bat build` 或 macOS / Linux 的 `./gradlew build`. 可安裝的 JAR 位於 `build/libs/`.
 
-新增工具時, 先選擇功能介面, 再於 [Features.register](src/main/java/tw/yuyue/modularcircuit/Features.java) 註冊並補上語系文字. 可從 [新增功能教學](docs/adding-a-feature.md) 開始, 並參閱 [API](docs/feature-api.md), [翻譯指南](docs/localization.md) 與 [貢獻方式](CONTRIBUTING.md).
+新增工具時, 先選擇功能介面, 再於 [Features.register](src/main/java/tw/yuyue/origo/Features.java) 註冊並補上語系文字. 可從 [新增功能教學](docs/adding-a-feature.md) 開始, 並參閱 [API](docs/feature-api.md), [翻譯指南](docs/localization.md) 與 [貢獻方式](CONTRIBUTING.md).
 
 ### 授權與來源
 
@@ -245,7 +245,7 @@ Release 標籤對應 Minecraft 版本. 同一頁可有多個模組版本, 請依
 
 ### About
 
-Modular Circuit is a client-side Fabric mod for Minecraft Java Edition. Search for redstone tools, change keyboard shortcuts and pause tools together without losing individual preferences. No server installation is required.
+Origo (原初, formerly Modular Circuit) is a client-side Fabric mod for Minecraft Java Edition. Search for redstone tools, change keyboard shortcuts and pause tools together without losing individual preferences. No server installation is required.
 
 The project is actively maintained. Plans include tools for analog circuits, digital logic and signal encoding, along with builds for additional Minecraft versions. Check the build you choose for actual compatibility.
 
@@ -262,13 +262,13 @@ The project is actively maintained. Plans include tools for analog circuits, dig
   - Block face direction labels sit on the four sides of the targeted block.
   - Each overlay that draws frames can use a full outline, dashed, corners, translucent fill or inset frame, in its original colors, a custom color or RGB colors with an effect (cycle and flash, smooth cycle, breathing, strobe, wave or color jump) and a speed of its own, with an optional glow. The overlay legend lists what is drawing, and the Overlay focus key highlights one overlay at a time and fades the rest. Visual style in the General tab restyles the opacity, background, see-through, frame, color, RGB effect and speed, glow and line width of every overlay at once; each feature's appearance settings also have their own line width, and thin guides such as entity tracers can be widened too. Wide outlines join cleanly at the corners and an edge shared by two touching boxes is drawn once.
   - Environment previews are estimates from loaded client data.
-- **Assist**. Mine through entities, safe walk, auto mount, place on liquids, rotation lock, enderman stare guard, auto totem, offhand swap and elytra / chestplate swap (with auto elytra listed under it, still a switch of its own). Mining: air place (no authorization needed), regrow mine and vein miner (both work in survival). Site work and templates: liquid filler, spawn proofer (preview first, choose the block type, place on a key), auto sign, book bot (manage texts in game, files in `config/modular_circuit/books/`) and auto name tag. Also auto fish, notebot (text songs, NBS and MIDI with note names, chord symbols and arpeggios; notes out of range move to another instrument or octave; manage and convert songs in game, move or mute parts per song, build a note block stage from your inventory and play by hand on a piano keyboard with layered or split instruments; tunes and plays with direct packets, survival only), Rummage and Freecam. Automated building never touches redstone components.
+- **Assist**. Mine through entities, safe walk, auto mount, place on liquids, rotation lock, enderman stare guard, auto totem, offhand swap and elytra / chestplate swap (with auto elytra listed under it, still a switch of its own). Mining: air place (no authorization needed), regrow mine and vein miner (both work in survival). Site work and templates: liquid filler, spawn proofer (preview first, choose the block type, place on a key), auto sign, book bot (manage texts in game, files in `config/origo/books/`) and auto name tag. Also auto fish, notebot (text songs, NBS and MIDI with note names, chord symbols and arpeggios; notes out of range move to another instrument or octave; manage and convert songs in game, move or mute parts per song, build a note block stage from your inventory and play by hand on a piano keyboard with layered or split instruments; tunes and plays with direct packets, survival only), Rummage and Freecam. Automated building never touches redstone components.
   - **Rummage** (formerly Container search). Set the items to look for (by item name or id, or hold one and press the hotkey) and containers holding them are marked through walls as you pass, counting items inside shulker boxes and bundles. Singleplayer and LAN hosts read the integrated server directly. On servers where you have permission level 2 it queries block NBT the way F3+I does, silently. Elsewhere it remembers containers you open, with an optional auto-open that opens and closes containers within about 5 blocks one by one, each only once, also when you walk away or visit another dimension and come back during the same connection (off by default; other players see the lids move, piglins get angry and anti-cheat may notice). The search radius goes up to 64 blocks. Loot chests you never opened stay unknown.
   - Freecam lets your view leave your body and fly freely; the movement keys fly the view or walk the body, and clicks act through the body at the view's or the body's crosshair.
 - **Vanilla fixes**. Interaction guard, riptide without water (riptide tridents work outside water and rain; falls hurt as usual when you land), block sync (marks broken blocks until the server confirms them), boss bar stacking, name protect, sound filter, hidden screen effects, gamma override, portal screens and keep note block pitch (a right-click still plays the note and triggers observers, and the pitch stays).
 - **Tools**. Redstone scope (with signal edge alerts listed under it, and the event timeline), priority permutations, the base & bitwise calculator, clock frequency calculator, container signal calculator, pearl cannon calculator, signal encoder & multiplexer, comparator chain simulator and logic minimizer (with the truth table and Karnaugh map).
 - **General**. Quick panel, cursor mode, command shortcuts & macros (name commands, record key combinations and choose their scope and confirmation), command wheel, auto reconnect (never after bans, whitelist refusals or kicks), anti AFK, tick monitor, connection diagnostics, the performance monitor (each feature's cost per second) and visual style.
-- **Cheats**. Features that change the vanilla rules of movement, combat and building sit in this tab. It goes by your permission level alone: below permission level 2 (players have 0; level 2 is the one that allows commands such as /gamemode) the whole tab is hidden, also from the search, the Keys tab and quick panels, and its features pause, keeping their switches and keys, until you get level 2 or higher. Type `/Modular_Circuit CheatingRestrictions false` in chat to turn this restriction off so the tab works at any permission level, and `true` to turn it back on; the choice is saved. The command runs on your client only and never reaches the server.
+- **Cheats**. Features that change the vanilla rules of movement, combat and building sit in this tab. It goes by your permission level alone: below permission level 2 (players have 0; level 2 is the one that allows commands such as /gamemode) the whole tab is hidden, also from the search, the Keys tab and quick panels, and its features pause, keeping their switches and keys, until you get level 2 or higher.
   - Movement. Flight, elytra cruise, riptide boost, no fall damage, anti knockback, speed, spider, step, high jump, water walk, No slowdown, Fluid freedom and Blink. Elytra cruise flies up to 50 blocks per tick horizontally and vertically; a quick double tap of jump while gliding or hovering folds the elytra, and the fall that follows is protected until you land. When the server's own glide is about to hit a wall, it ends that glide first and opens the elytra again after a short drop, so the crash does not hurt you even without No fall damage; gliding along a wall does not trigger it (a steep dive still can, as can, now and then, a hover on a server that faces a wall within about 2 blocks). Its hover mode holds you still in the air, also with a screen open, until you press a movement key, jump or sneak, at up to 50 blocks per tick. The elytra keeps gliding on the server, so it wears as usual and no server kicks you for floating; after such a glide ends, the hover opens the elytra again at once. In singleplayer, where the world never kicks for floating, the hover ends that glide instead, so it cannot crash into walls and the elytra does not wear. On a server, Server limit keeps both under the vanilla movement check. Speed goes up to 255 times without widening your view, step height and high jump up to 255 blocks, and water walk can also carry you on lava or on every liquid. No fall damage is a standalone feature and can also block elytra wall-crash damage; flight, elytra cruise, riptide boost and spider protect you from fall damage automatically. No slowdown covers cobwebs, sweet berry bushes, powder snow, soul sand, honey and slime; Fluid freedom walks you on the bottom at land speed; Blink is a key that moves you up to 64 blocks at once, optionally through blocks.
   - Combat. Hitboxes, Kill aura, Criticals, Aim assist, Crystal aura, Bed aura and Anchor aura. Kill aura reaches up to 6 blocks and can hit every target in range. Aim assist has a toggle for each item (bow, crossbow, trident, snowball, egg, ender pearl, potions, experience bottle), simulates the vanilla per-tick flight, leads moving targets and keeps its lock in crowds. Combat features need no server support. Explosive auras refuse spots that would hurt you too much.
   - Building and mining. Scaffold (predicts where you will step, even with air on both sides), fast use (hold to repeat placing and breaking without the vanilla pause; bows, crossbows and tridents release after their charge time, replacing Rapid fire), reach, ghost hand and speed mine (shorter pause between blocks; Haste up to 128 in singleplayer).
@@ -282,14 +282,14 @@ The project is actively maintained. Plans include tools for analog circuits, dig
 ### Installation and updates
 
 1. **Check your instance.** Find the Minecraft version and mod loader in your launcher. Different instances can target different versions.
-2. **Choose a matching build.** Look for a compatible JAR under [Releases](https://github.com/YuYue71/modular-circuit/releases). If none is available, open a successful [GitHub Actions build](https://github.com/YuYue71/modular-circuit/actions/workflows/build.yml) from this repository. Check the Minecraft target of that commit, then download and extract the `modular-circuit` artifact. You can also build from source.
+2. **Choose a matching build.** Look for a compatible JAR under [Releases](https://github.com/YuYue71/origo/releases). If none is available, open a successful [GitHub Actions build](https://github.com/YuYue71/origo/actions/workflows/build.yml) from this repository. Check the Minecraft target of that commit, then download and extract the `origo` artifact. You can also build from source.
 3. **Match the dependencies.** Check the release notes or the `depends` section of `fabric.mod.json` inside your chosen JAR. Use compatible versions of Java, [Fabric Loader](https://fabricmc.net/use/installer/), [Fabric API](https://modrinth.com/mod/fabric-api) and [MaLiLib](https://modrinth.com/mod/malilib). For source builds, check the [mod metadata](src/main/resources/fabric.mod.json) and [build properties](gradle.properties) at the same commit.
 4. **Install on the client.** Close the game. Place the mod JAR and required library mods in the instance's `mods` folder. In Prism Launcher, you can also add the files through the instance's Mods page. Skip source archives and `-sources.jar` files.
-5. **Verify installation.** Enter a world and run `/modularcircuit`. The feature manager should open.
+5. **Verify installation.** Enter a world and run `/origo`. The feature manager should open.
 
 Release tags identify the Minecraft version. Each page may contain several mod builds. Install only one recommended JAR.
 
-**Before updating**, back up `config/modular_circuit/` and disable or move the old JAR. Keep only one copy of Modular Circuit enabled per instance. When changing Minecraft versions, try a copy of the instance first and check all dependencies again. See the [changelog](CHANGELOG.md) for changes.
+**Before updating**, back up `config/origo/` and disable or move the old JAR. Keep only one copy of Origo enabled per instance. **Renamed in 3.1.0**: Modular Circuit is now Origo (原初 in Chinese, though the game shows Origo in every language), and its folder is `config/origo/`. The first start of 3.1.0 copies the whole old `config/modular_circuit/` there, so settings, keys, commands, songs and other files carry over; the old folder is left as it was. The old JAR can go: if it stays, only Origo loads and the old one is skipped. When changing Minecraft versions, try a copy of the instance first and check all dependencies again. See the [changelog](CHANGELOG.md) for changes.
 
 **Client only**. Every feature runs from this mod alone; servers need no component and no permission. 2.0 removes the optional server component of 1.5.1, so `modular-circuit-<version>-server.jar` and `config/modular_circuit/server.json` can be deleted from servers. On a dedicated server, flight needs `allow-flight=true` in `server.properties`, or vanilla kicks you for flying. The server's own checks and anti-cheat plugins still apply, so use movement and combat features only where you are allowed to.
 
@@ -299,7 +299,7 @@ Release tags identify the Minecraft version. Each page may contain several mod b
 | --- | --- |
 | `Y + C` | Hold Y and tap C to open the feature manager |
 | `Y` | Tap Y alone to suspend or resume tools while keeping preferences |
-| `/modularcircuit` | Open the menu even if the keyboard shortcut conflicts |
+| `/origo` | Open the menu even if the keyboard shortcut conflicts. The old `/modularcircuit` still works |
 
 Click a feature row to open its description, key and settings; **Help** at the bottom of the block shows the full overview and instructions. Click a binding, press the new combination and release to save. During recording, `Backspace` clears the binding and `Esc` cancels. Right-click a setting to reset it. Every automation timing is in milliseconds; type `250`, `250ms`, `2gt`, `1rt` or `0.5s`, and old tick or second settings convert automatically. Shortcuts also fire while movement and other game keys are held. The reset icon at the top right only resets modified features on the current tab, after a confirmation. Turn off the frosted background at the bottom of the **General** tab, for example when a shader pack draws it wrong.
 
@@ -331,7 +331,7 @@ Send container output to the encoder and then to the comparator chain. Once the 
 
 Choose **Macro** when editing a command. Enter up to 65536 characters and 128 active lines, one step per line. Each command allows 255 characters excluding the optional leading slash. Local @message text allows 1024 characters. Empty lines and lines starting with `#` are ignored. Select a mode, click **Apply**, then name the entry, assign a wheel slot or shortcut and **Save**. Commands are stored locally in plain text. Keep passwords out of macros.
 
-- **Send all** runs steps in order. **Interval** adds a delay of 1-72000 client ticks (default 10) between server commands. Trigger the same entry again or use `/modularcircuit cancel` to cancel remaining commands. Disabling the feature, changing worlds or disconnecting also cancels the queue.
+- **Send all** runs steps in order. **Interval** adds a delay of 1-72000 client ticks (default 10) between server commands. Trigger the same entry again or use `/origo cancel` to cancel remaining commands. Disabling the feature, changing worlds or disconnecting also cancels the queue.
 - **Cycle** sends one command per trigger and wraps around. **Random** picks one per trigger. **Fill chat** inserts only the first command for manual editing and submission.
 - The server may rate-limit or reject individual commands. Same-tick execution is not guaranteed and earlier commands cannot be rolled back. Respect server rules.
 - Press TAB in the macro editor to complete commands and @ control lines. A help line explains the argument under the cursor, lists the keywords that can follow (mod commands such as Carpet included) and describes vanilla commands and subcommands. Before running, the expected range of a command is previewed; after sending, the range is outlined together with the server response.
@@ -353,7 +353,7 @@ This example shows a local reminder once per second, three times.
 
 Enable **General > Command shortcuts & macros**, expand its settings to open the command editor and choose **Add**. Enter a name and command such as `/time query daytime`. Click **Unbound**, press a combination and release it. Save and return to the game. The shortcut in the main feature row toggles the entire group.
 
-New entries default to the current world or server and require confirmation. You can select all singleplayer worlds or any location, and change confirmation per entry. Commands missing from the server command list still prompt. Server permissions apply. Conflict detection covers this mod's bindings. Commands are stored in plain text in `config/modular_circuit/commands.json` and its backup. Avoid passwords. Resetting the switch preserves entries. Delete them individually in the command editor.
+New entries default to the current world or server and require confirmation. You can select all singleplayer worlds or any location, and change confirmation per entry. Commands missing from the server command list still prompt. Server permissions apply. Conflict detection covers this mod's bindings. Commands are stored in plain text in `config/origo/commands.json` and its backup. Avoid passwords. Resetting the switch preserves entries. Delete them individually in the command editor.
 
 #### Try the calculators
 
@@ -389,14 +389,14 @@ Choose 2-4 inputs in either view of **Logic minimizer**. Apply `A&B | A&!B` to g
 1. Open **Cheats > Action recorder**. Choose Record or Append. Reopen the same panel to stop recording or pause playback. Assign a single shortcut if desired. A use or placement records intent and may be rejected by the server.
 2. Review the steps and choose step, once or loop, speed and absolute or relative positions. Relative mode translates positions by the change in player block coordinates. Test in a disposable world. Playback can use items and change or destroy blocks. Respect server rules and import only trusted files.
 3. Start near the recorded location. Recorded flight segments can enable flight if the server allows it. Missing permission pauses playback. Pausing keeps you airborne. Movement and automatic hotbar selection default to on. Playback follows waypoints using regular movement inputs. It prefers the recorded slot and falls back to a matching item in the hotbar. New recordings match the ID and item data including enchantments and durability by default. Older steps match only IDs. Offhand and inventory items are not swapped. Move manually to pause. The earliest recordings have no movement data. Waypoints count toward the recording limit. Terrain and physics affect jumps and flight. A mismatch pauses playback. Breaking requires creative mode or an instantly breakable block. At most one action runs per client tick. Reopen the panel to pause or disable the master switch to stop.
-4. Set the recording limit from 1 to 2147483647 (default 2048). Long recordings use temporary disk space. Capacity and processing time depend on the device. Export to a new name under `config/modular_circuit/sequences/` before quitting. Transfers run in the background and can be cancelled. Wait for completion before quitting. Import replaces the buffer without starting playback.
+4. Set the recording limit from 1 to 2147483647 (default 2048). Long recordings use temporary disk space. Capacity and processing time depend on the device. Export to a new name under `config/origo/sequences/` before quitting. Transfers run in the background and can be cancelled. Wait for completion before quitting. Import replaces the buffer without starting playback.
 5. Unsynced targets or items get up to three preflight retries. Playback waits for vanilla responses and observable state changes. This may extend intervals. Sent actions are never automatically repeated. Check the world before resuming after a timeout or uncertain result. Disconnect cancels playback.
 
 #### Scope and logic analyzer
 
 Bind the tool, aim at a component, open it and pin the target to C1-C4. Set each probe to automatic, comparator analog or received power. Changing probes or sources clears history and stops capture. Start sampling and switch between numeric and digital views. Sampling continues with the panel closed. Changing worlds or disabling the master switch clears the probes and history.
 
-The scope holds 4096 client ticks. Set the channel, threshold and edge to freeze 32 samples after a trigger. Hover to inspect readings. T is period, W is high pulse width and the delta is the next channel's latest rising edge minus the selected channel's. Missing samples are blank. Network delay, estimates and changes within a tick limit precision. CSV files go to `config/modular_circuit/scope/`.
+The scope holds 4096 client ticks. Set the channel, threshold and edge to freeze 32 samples after a trigger. Hover to inspect readings. T is period, W is high pulse width and the delta is the next channel's latest rising edge minus the selected channel's. Missing samples are blank. Network delay, estimates and changes within a tick limit precision. CSV files go to `config/origo/scope/`.
 
 **Event timeline**. Start sampling and open **Events**. In singleplayer, watch block writes, neighbor updates (source -> target), scheduled ticks and block event requests, dispatches and results (type/data). GT:order counts observed events within one game tick. Requests may coalesce. <- # identifies an enclosing callback, not a complete causal chain. Client edges and high pulse widths come from samples. CT# maps to the waveform index. For local server events and TIS text it indicates the next sample at receipt. Click to bookmark and hover for details. Pause to browse by source or channel. Only the latest 2048 events and their marks remain in memory until reset. CSV exports waveforms only.
 
@@ -420,7 +420,7 @@ Pulse indicates signal duration, check indicates a sampling interval and cooldow
 
 #### Play note block songs
 
-1. Click **Open** (Songs, setup and stage) on the Notebot row and pick a song in the list on the left; the chosen song is the one that plays. Song files go in `config/modular_circuit/notebot/`: text songs (`.txt`), Note Block Studio (`.nbs`) or MIDI (`.mid`). The same screen creates, edits, renames and deletes songs; NBS and MIDI files show a summary only, and **Convert to text song** saves an editable copy.
+1. Click **Open** (Songs, setup and stage) on the Notebot row and pick a song in the list on the left; the chosen song is the one that plays. Song files go in `config/origo/notebot/`: text songs (`.txt`), Note Block Studio (`.nbs`) or MIDI (`.mid`). The same screen creates, edits, renames and deletes songs; NBS and MIDI files show a summary only, and **Convert to text song** saves an editable copy.
 2. Get note blocks ready. Place them within reach with air above them; the block below sets the instrument, for example dirt for harp, planks for bass and gold for bell. Or let **Notebot: stage** place them for you (see Stage below).
 3. Press **Play** in the songs screen, or turn on Notebot. It tunes the blocks it needs first and then plays; press again to stop. Red outlines are blocks still to tune, green ones are tuned and a block turns orange when it sounds. When there are too few blocks, chat lists how many each instrument is missing and which block goes under them, and the most used notes are kept.
 
@@ -443,7 +443,7 @@ Each line of a text song is `time note...`, for example:
 
 **Notes out of range.** A note moves to another instrument whose range covers it, then by octaves, and is skipped only when neither works; both steps can be turned off. With **Any note block** as the instrument setting, the song's instruments are ignored and only pitch counts. The MIDI drum channel maps to the bass drum, snare and hat instruments, and sound effect programs are skipped.
 
-**Song setup.** **Setup** in the songs screen lists the song's parts (text song instruments, NBS layers, MIDI channels and drums) with their note counts. Click a part to move it to another instrument or mute it; a moved part keeps its key and stays on that instrument. Transpose shifts the whole song. The table below shows the notes each instrument needs, the blocks in reach and the block that goes under it. Settings are saved per song in `config/modular_circuit/notebot/songs.json`.
+**Song setup.** **Setup** in the songs screen lists the song's parts (text song instruments, NBS layers, MIDI channels and drums) with their note counts. Click a part to move it to another instrument or mute it; a moved part keeps its key and stays on that instrument. Transpose shifts the whole song. The table below shows the notes each instrument needs, the blocks in reach and the block that goes under it. Settings are saved per song in `config/origo/notebot/songs.json`.
 
 **Stage.** **Notebot: stage** plans note blocks for the selected song around where you stand, in layers every 3 blocks with the most used notes nearest, and outlines them by instrument; the green tile is where to stand, and chat lists the blocks needed and the next step. Build, Move here and Clear have Run buttons on the Notebot card, can take keys and are buttons in the setup screen. Build places them from your inventory (in creative from the creative inventory, already tuned) and, with **Play when built**, Notebot starts the song afterwards. The stage is remembered per song and world; the move key plans it again where you stand. The clear key, pressed twice, breaks only the blocks the stage placed. Switching Notebot off also switches the stage off. Nothing is placed next to redstone components, and sand or gravel bases only go where something holds them. The setup screen shows the same stage controls and the materials still missing.
 
@@ -474,19 +474,19 @@ Looking needs no permission: singleplayer and your own LAN world show all the da
 | The loader reports a missing dependency | Compare the error with the JAR's `depends` entries. Check the game version and loader for every file. |
 | P opens a different screen | Open the menu with the command and rebind the key. If migrating from the standalone calculator, disable the old mod. |
 | The calculator is missing | Open the **Tools** tab, or clear the search and type its name. |
-| The Cheats tab is gone | It is hidden below permission level 2. Ask a server operator for level 2 or higher, or type `/Modular_Circuit CheatingRestrictions false` in chat. |
+| The Cheats tab is gone | It is hidden below permission level 2. Ask a server operator for level 2 or higher. |
 | A combat feature does nothing | Check the target types (players, hostiles, others) and the range. Holding attack or use pauses automation. |
 | A tool does not run | Check the master switch and close chat. Some tools require an active world. |
-| You need to restore preferences | Close the game and save a copy of `config/modular_circuit/config.json`. If a usable `config.json.bak` exists, copy it to `config.json`. |
+| You need to restore preferences | Close the game and save a copy of `config/origo/config.json`. If a usable `config.json.bak` exists, copy it to `config.json`. |
 
-When [reporting an issue](https://github.com/YuYue71/modular-circuit/issues), include game, loader, mod and library versions, reproduction steps, expected and actual behavior, and relevant log excerpts with personal information removed.
+When [reporting an issue](https://github.com/YuYue71/origo/issues), include game, loader, mod and library versions, reproduction steps, expected and actual behavior, and relevant log excerpts with personal information removed.
 
 ### Building and extending
 
 Choose a JDK compatible with the selected commit's [Gradle build](build.gradle). Run `.\gradlew.bat build` on Windows or `./gradlew build` on macOS or Linux from the repository root. Find the installable JAR under `build/libs/`.
 
-Choose a feature interface, register your tool in [Features.register](src/main/java/tw/yuyue/modularcircuit/Features.java) and add translations. Start with the [worked example](docs/adding-a-feature.md), then see the [API](docs/feature-api.md), [localization guide](docs/localization.md) and [contributing guide](CONTRIBUTING.md).
+Choose a feature interface, register your tool in [Features.register](src/main/java/tw/yuyue/origo/Features.java) and add translations. Start with the [worked example](docs/adding-a-feature.md), then see the [API](docs/feature-api.md), [localization guide](docs/localization.md) and [contributing guide](CONTRIBUTING.md).
 
 ### License and credits
 
-Modular Circuit uses the [MIT license](LICENSE). The calculator originates from [Redstone Priority Calculator](https://github.com/YuYue71/redstone-priority-calculator). The pearl cannon calculator takes its cannon model and settings file format from [PearlCalculatorCore](https://github.com/LegendsOfSky/PearlCalculatorCore) by LegendsOfSky, under the MIT license (its notice is kept in the header of `PearlFtl.java`), follows the features of [Pearl Calculator RS](https://pcrs.lolicon.best/) (PCRS, none of its code is used) and Minecraft 1.20.4's own physics. Its Custom FTL page ports the method of [Pearl Calculator](https://github.com/DichuuCraft/pearl-calculator) from the Pearl Canon project of DichuuCraft, by Hadron67 (hadroncfy), under the MIT license; that notice is kept in the header of `PearlCannon.java`.
+Origo uses the [MIT license](LICENSE). The calculator originates from [Redstone Priority Calculator](https://github.com/YuYue71/redstone-priority-calculator). The pearl cannon calculator takes its cannon model and settings file format from [PearlCalculatorCore](https://github.com/LegendsOfSky/PearlCalculatorCore) by LegendsOfSky, under the MIT license (its notice is kept in the header of `PearlFtl.java`), follows the features of [Pearl Calculator RS](https://pcrs.lolicon.best/) (PCRS, none of its code is used) and Minecraft 1.20.4's own physics. Its Custom FTL page ports the method of [Pearl Calculator](https://github.com/DichuuCraft/pearl-calculator) from the Pearl Canon project of DichuuCraft, by Hadron67 (hadroncfy), under the MIT license; that notice is kept in the header of `PearlCannon.java`.

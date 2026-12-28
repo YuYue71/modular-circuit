@@ -1,3 +1,7 @@
+# 3.1.0
+
+- The mod is renamed from Modular Circuit to Origo (原初 in the Chinese documents), with the mod ID origo and the file origo-<version>.jar; the game shows the name Origo in every language. Its folder moves to config/origo: the first start copies the whole config/modular_circuit there, so settings, keys, commands, songs, books, sequences and pearl cannons carry over, and the old folder is left as it was. /origo opens the menu and /origo cancel stops a macro; /modularcircuit still works. A Modular Circuit JAR left in the mods folder is skipped, so only Origo loads.
+
 # 3.0.0
 
 - The block, entity and item data editors' panels can be dragged by their title bar, as the quick panels, and pulled longer by their bottom edge to show more at once; right click either to put a panel back. The place and length are kept.

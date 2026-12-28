@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "tw.yuyue.origo.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["ChatLockMixin", "BlockEventMixin", "NeighborTraceMixin", "RailWireTraceMixin", "ActionReceiptMixin", "MovementInputMixin", "HudInfoAccessor",
+    "ContainerPreviewMixin", "RegionFilterMixin", "SodiumFilterMixin", "InteractionGuardMixin", "TargetMixin", "LookMixin",
+    "SoundFilterMixin", "LightmapMixin", "ParticleFilterMixin", "OverlayFilterMixin", "HudFilterMixin", "CameraEffectMixin",
+    "BossBarMixin", "TextProtectMixin", "HandledScreenAccessor", "CreativeSlotAccessor",
+    "TextFieldWidgetAccessor", "KeyboardCharMixin", "VelocityMixin",
+    "ThemedWidgetMixin", "ThemedFieldMixin", "WorldChangeMixin", "FallGuardMixin", "SetbackMixin", "GlideStartMixin", "LedgeMixin",
+    "InteractionAccessor", "ClientAccessor", "BuildHooksMixin", "UseMixin", "SignEditAccessor", "BookEditAccessor", "EditBoxAccessor", "ScrollAccessor", "BobberAccessor",
+    "PortalScreenMixin", "TimeUpdateMixin", "DisconnectScreenMixin", "MiningHooksMixin", "MiningInputMixin", "MiningAnswerMixin", "FluidFloorMixin", "HoverMixin", "FovMixin", "CombatHooksMixin",
+    "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor", "NoSlowMixin", "NoSlowPlayerMixin", "SlimeStepMixin", "HoneySlideMixin", "FluidFreeMixin", "BlinkPacketMixin",
+    "FreecamCameraMixin", "FreecamRenderMixin", "FreecamClickMixin"],
+  "mixins": ["TraverseMixin", "TridentItemMixin", "GroundMixin", "ClimbMixin", "EffectAccessor", "SwingMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
