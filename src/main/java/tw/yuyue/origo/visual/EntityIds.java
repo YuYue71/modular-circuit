@@ -253,8 +253,10 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         }
         for (var e:world.getOtherEntities(client.player, Box.of(camera.getPos(), 2*range, 2*range, 2*range))) {
             if (e.isRemoved() || e.squaredDistanceTo(eye)>max) continue;
-            census[census(e)]++;
-            censusTotal++;
+            if (nearby.get()) {
+                census[census(e)]++;
+                censusTotal++;
+            }
             if (!accepts(e)) continue;
             int id=e.getId();
             if (owner.get() && ServerOwners.relevant(e)) ownerIds.add(id);
@@ -403,7 +405,9 @@ final class EntityIds extends Visuals.Overlay implements HudRenderer {
         if (nearby.get()) {
             // At the coordinate panel's 3/4 scale, cut to the screen; the coordinate panel on the left goes below it.
             var font=client.textRenderer;
-            String line=font.trimToWidth(censusText(),(int)((ctx.getScaledWindowWidth()-12)/PANEL_SCALE));
+            String line=censusText();
+            int available=(int)((ctx.getScaledWindowWidth()-12)/PANEL_SCALE);
+            if (font.getWidth(line)>available) line=font.trimToWidth(line,Math.max(0,available-font.getWidth("...")))+"...";
             ctx.getMatrices().push();
             ctx.getMatrices().translate(6,top,0);
             ctx.getMatrices().scale(PANEL_SCALE,PANEL_SCALE,1);

@@ -55,7 +55,8 @@ public final class ItemDataEditor implements ToggleFeature {
      * Set while a press the panel took is held: its release is kept from the screen too, which would otherwise read
      * a release over the panel as one outside the container (HandledScreen.mouseReleased) after a press it never saw.
      */
-    private boolean pressed;
+    private int pressed = -1;
+    private boolean active;
 
     private ItemDataEditor(FeatureRegistrar registrar) {
         this.registrar = registrar;
@@ -89,9 +90,15 @@ public final class ItemDataEditor implements ToggleFeature {
     public boolean requiresWorld() { return true; }
     public List<Setting<?>> settings() { return settings; }
 
-    private boolean on() { return registrar.enabled(this); }
+    /** Screen hooks outlive activation. Respect the master switch and hold/inverse bindings. */
+    @Override public void onEnable() { active = true; }
+
+    private boolean on() { return active; }
 
     @Override public void onDisable() {
+        active = false;
+        lockedView = null;
+        pressed = -1;
         session.reset();
         placed = false;
         place.cancel();
@@ -99,7 +106,13 @@ public final class ItemDataEditor implements ToggleFeature {
     }
 
     @Override public void tick() {
-        if (MinecraftClient.getInstance().currentScreen instanceof HandledScreen<?> handled) session.tick(handled);
+        var client = MinecraftClient.getInstance();
+        if (!client.isWindowFocused() && pressed >= 0) {
+            pressed = -1;
+            place.cancel();
+            if (panel != null) panel.closed();
+        }
+        if (client.currentScreen instanceof HandledScreen<?> handled) session.tick(handled);
         else session.reset();
     }
 
@@ -108,27 +121,29 @@ public final class ItemDataEditor implements ToggleFeature {
         ScreenEvents.afterRender(screen).register((s, ctx, mx, my, delta) -> render(screen, ctx, mx, my));
         ScreenMouseEvents.allowMouseClick(screen).register((s, mx, my, button) -> {
             if (!on()) return true;
+            if (pressed >= 0) return false;
             var p = panel();
             if (placed && p.grip(mx, my) && (button == 0 || button == 1)) {
                 p.closed();
                 place.pressEdge(my, button, p.y, p.h);
-                pressed = true;
+                pressed = button;
             } else if (placed && p.head(mx, my) && (button == 0 || button == 1)) {
                 p.closed();
                 place.press(mx, my, button, p.x, p.y);
-                pressed = true;
+                pressed = button;
             } else if (button == 0 && !(placed && p.over(mx, my)) && Shortcut.held(cursorKey())) {
                 // Cursor key + left click: lock on the slot under the pointer, or let go off any slot.
                 var view = ((HandledScreenAccessor) screen).origo$focusedSlot();
                 session.lock(view);
                 lockedView = session.locked == null ? null : view;
-                pressed = true;
-            } else pressed = placed && p.press(mx, my, button);
-            return !pressed;
+                pressed = button;
+            } else if (placed && p.press(mx, my, button)) pressed = button;
+            return pressed < 0;
         });
         ScreenMouseEvents.allowMouseRelease(screen).register((s, mx, my, button) -> {
-            if (!pressed) return true;
-            pressed = false;
+            if (pressed < 0) return true;
+            if (button != pressed) return false;
+            pressed = -1;
             if (place.moving()) place.release(panel().x, panel().y);
             else if (place.sizing()) place.endPull(panel().h);
             else panel().release(mx, my, button);
@@ -138,7 +153,7 @@ public final class ItemDataEditor implements ToggleFeature {
         ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scan, mods) -> !(placed && on() && panel().keyPressed(key, scan, mods)));
         ScreenEvents.remove(screen).register(s -> {
             placed = false;
-            pressed = false;
+            pressed = -1;
             lockedView = null;
             place.cancel();
             if (panel != null) panel.closed();
@@ -152,7 +167,7 @@ public final class ItemDataEditor implements ToggleFeature {
         // No drag event: a held press follows the pointer here, moving or pulling the panel or selecting in the raw text.
         if (place.moving()) place.drag(mx, my);
         else if (place.sizing()) place.pull(my, p.y);
-        else if (pressed) p.drag(mx, my, 0);
+        else if (pressed == 0) p.drag(mx, my, 0);
         var a = (HandledScreenAccessor) screen;
         int sw = screen.width, sh = screen.height, gx = a.origo$x(), gy = a.origo$y(), gw = a.origo$backgroundWidth();
         int x, y = 4, w;

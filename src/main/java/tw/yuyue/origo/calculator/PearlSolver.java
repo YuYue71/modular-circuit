@@ -185,8 +185,23 @@ final class PearlSolver {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    /** A count is usable when it is not negative and within its limit (a limit of 0 or less is none). */
-    private static boolean within(int n, int max) { return n >= 0 && (max <= 0 || n <= max); }
+    /** Clip before spending search budget. A non-positive maximum means unlimited. */
+    private record Range(int low, int center, int high) {
+        static Range around(int count, int margin, int limit) {
+            int lo = Math.max(0, count - margin);
+            int hi = Math.min(limit > 0 ? limit : Integer.MAX_VALUE, count + margin);
+            return new Range(lo, Math.max(lo, Math.min(hi, count)), hi);
+        }
+
+        int first(int radius) { return Math.max(low, center - radius); }
+        int last(int radius) { return Math.min(high, center + radius); }
+        int extent() { return Math.max(center - low, high - center); }
+    }
+
+    /** One tick's feasible counts, expanded together so late ticks also get a first pass. */
+    private record Window(int tick, Range red, Range blue, Range vertical) {
+        int extent() { return Math.max(red.extent(), Math.max(blue.extent(), vertical.extent())); }
+    }
 
     /**
      * Every TNT choice that lands within the largest distance of the target, at a landing tick in the range and
@@ -224,9 +239,10 @@ final class PearlSolver {
         }
         var out = new ArrayList<Result>();
         Set<Long> tried = new HashSet<>();
-        boolean capped = false;
+        var windows = new ArrayList<Window>();
+        int extent = 0;
         long tries = 0;
-        for (int t = Math.max(1, q.intercept() ? 1 : q.tickMin()); t <= last && !capped; t++) {
+        for (int t = Math.max(1, q.intercept() ? 1 : q.tickMin()); t <= last; t++) {
             double s = tb.span()[t];
             // What the groups must add per unit of span to bring the pearl to the target at tick t.
             double wx = (q.x() - start.x()) / s - c.motion.x();
@@ -246,23 +262,38 @@ final class PearlSolver {
             int r0 = (int) Math.rint(nr), b0 = (int) Math.rint(nb), u0 = (int) Math.rint(nu);
             // One more than the bound covers the rounding of the real solution.
             int ar = box(q.maxDistance() * reachR / s), ab = box(q.maxDistance() * reachB / s), au = vector ? box(q.maxDistance() * reachU / s) : 0;
-            for (int i = -ar; i <= ar && !capped; i++) {
-                for (int j = -ab; j <= ab && !capped; j++) {
-                    for (int k = -au; k <= au && !capped; k++) {
-                        int cr = r0 + i, cb = b0 + j, cu = u0 + k;
-                        if (++tries > MAX_TRIES) { capped = true; break; }
-                        if (!within(cr, c.maxTnt) || !within(cb, c.maxTnt) || !within(cu, c.maxVertical)) continue;
-                        Vec m = launch(c, p, cr, cb, cu);
-                        Result hit = q.intercept() ? landOnPlane(start, m, q, cr, cb, cu, tried)
-                                : landAt(start, m, q, vector, tb, t, cr, cb, cu);
-                        if (hit == null) continue;
-                        out.add(hit);
-                        capped = out.size() >= MAX_RESULTS;
+            Range red = Range.around(r0, ar, c.maxTnt), blue = Range.around(b0, ab, c.maxTnt);
+            Range vertical = Range.around(u0, au, c.maxVertical);
+            if (red.low > red.high || blue.low > blue.high || vertical.low > vertical.high) continue;
+            var window = new Window(t, red, blue, vertical);
+            windows.add(window);
+            extent = Math.max(extent, window.extent());
+        }
+        // Grow from the closest legal counts. Skip the previous box, including its entire inner vertical run.
+        for (int prev = -1, radius = 0; prev < extent; prev = radius, radius = Math.max(1, radius * 2)) {
+            for (Window w : windows) {
+                if (prev >= w.extent()) continue;
+                Range red = w.red, blue = w.blue, vertical = w.vertical;
+                for (int cr = red.first(radius); cr <= red.last(radius); cr++) {
+                    for (int cb = blue.first(radius); cb <= blue.last(radius); cb++) {
+                        boolean inside = Math.abs(cr - red.center) <= prev && Math.abs(cb - blue.center) <= prev;
+                        for (int cu = vertical.first(radius); cu <= vertical.last(radius); cu++) {
+                            if (inside && cu == vertical.first(prev)) {
+                                cu = vertical.last(prev);
+                                continue;
+                            }
+                            if (tries++ >= MAX_TRIES || out.size() >= MAX_RESULTS)
+                                return new Search(direction, angle, out, true);
+                            Vec m = launch(c, p, cr, cb, cu);
+                            Result hit = q.intercept() ? landOnPlane(start, m, q, cr, cb, cu, tried)
+                                    : landAt(start, m, q, vector, tb, w.tick, cr, cb, cu);
+                            if (hit != null) out.add(hit);
+                        }
                     }
                 }
             }
         }
-        return new Search(direction, angle, out, capped);
+        return new Search(direction, angle, out, false);
     }
 
     /** Half the width of a count's box: the bound plus one, kept under a million (counts beyond never pay off). */

@@ -4,6 +4,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.block.NoteBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -28,13 +29,19 @@ import tw.yuyue.origo.mixin.ClientAccessor;
  */
 public final class NotePitch implements ToggleFeature {
     private static NotePitch live;
+    private boolean waitForRelease;
+
+    /** One cycle per press. A held use key would otherwise send another batch every four ticks. */
+    @Override public void tick() {
+        if (!MinecraftClient.getInstance().options.useKey.isPressed()) waitForRelease = false;
+    }
 
     public static void register(FeatureRegistrar registrar) { registrar.register(new NotePitch()); }
 
     public String id() { return "note_keep_pitch"; }
     public String category() { return "fixes"; }
     public boolean requiresWorld() { return true; }
-    public void onEnable() { live = this; }
+    public void onEnable() { waitForRelease = false; live = this; }
     public void onDisable() { if (live == this) live = null; }
 
     /**
@@ -56,12 +63,21 @@ public final class NotePitch implements ToggleFeature {
         if (stack.isIn(ItemTags.NOTEBLOCK_TOP_INSTRUMENTS) && hit.getSide() == Direction.UP) return false;
         // What doItemUse sets first: the delay before a held use key repeats.
         ((ClientAccessor) client).origo$setUseCooldown(4);
+        if (live.waitForRelease) return true;
+        live.waitForRelease = client.options.useKey.isPressed();
         ActionResult first = manager.interactBlock(player, Hand.MAIN_HAND, hit);
         // Refused (the interaction guard, the world border): nothing was sent, and vanilla would stop here too. A pass
         // is not expected after the checks above; it would skip vanilla's item use this once.
         if (!first.isAccepted()) return true;
         int steps = NoteBlock.NOTE.getValues().size();
-        for (int i = 1; i < steps; i++) manager.interactBlock(player, Hand.MAIN_HAND, hit);
+        for (int i = 1; i < steps; i++) {
+            // Local acceptance is not a server acknowledgement. Never compensate by blindly resending.
+            if (!client.world.getBlockState(hit.getBlockPos()).isOf(Blocks.NOTE_BLOCK)
+                    || !manager.interactBlock(player, Hand.MAIN_HAND, hit).isAccepted()) {
+                player.sendMessage(Text.translatable("mc.feature.note_keep_pitch.interrupted"), true);
+                break;
+            }
+        }
         if (first.shouldSwingHand()) player.swingHand(Hand.MAIN_HAND);
         return true;
     }

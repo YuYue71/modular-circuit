@@ -90,12 +90,12 @@ final class DataPanel {
 
     private int builtVersion = -1;
     private String builtQuery = "";
-    private boolean builtNames, builtEditable;
+    private boolean builtNames, builtEditable, builtApplying;
     private @Nullable Object builtTarget;
 
     private final EditBoxWidget raw;
     private boolean rawEdited, syncing;
-    private int rawVersion = -1;
+    private int rawVersion = -1, copyVersion = -1;
     private @Nullable Text rawError;
 
     private final List<Node> active = new ArrayList<>();
@@ -144,9 +144,10 @@ final class DataPanel {
      * height the player dragged it to, 0 for none) sets the panel's height, still within ph.
      */
     void layout(int px, int py, int pw, int ph, int chosen) {
-        list.sendWaiting();
         if (s.version() != builtVersion || !query().equals(builtQuery) || names.getAsBoolean() != builtNames
                 || s.editable() != builtEditable || list.stale) build();
+        // A new subject must forget queued actions before the list can send one.
+        list.sendWaiting();
         w = pw;
         x = px;
         y = py;
@@ -169,11 +170,21 @@ final class DataPanel {
         builtEditable = s.editable();
         if (!Objects.equals(builtTarget, s.target())) {
             builtTarget = s.target();
+            // Search belongs to the panel. A text selection or unfinished edit belongs to the old target.
+            if (focus != search.widget) focus(null);
             list.forget();
             rawEdited = false;
             rawError = null;
             rawVersion = -1;
         }
+        if (builtApplying && !s.applying() && !s.dirty()) {
+            // The server may have kept some keys. Show the readback even if raw text still had focus.
+            if (focus == raw) focus(null);
+            rawEdited = false;
+            rawError = null;
+            rawVersion = -1;
+        }
+        builtApplying = s.applying();
         list.begin(builtQuery);
         for (Text note : s.notes()) list.info(note, Theme.MUTED);
         var tag = s.shown();
@@ -263,8 +274,12 @@ final class DataPanel {
     }
 
     private @Nullable List<Text> footer(DrawContext ctx, int mx, int my, boolean interactive) {
-        copy.enabled = s.copyText() != null;
-        if (s.editable() || s.applying()) {
+        // Do not serialize large tags or build /give strings every frame.
+        if (copyVersion != s.version()) {
+            copy.enabled = s.copyText() != null;
+            copyVersion = s.version();
+        }
+        if (s.editable() || s.applying() || s.dirty()) {
             int bw = (w - 2 * PAD - 4) / 3;
             apply.enabled = s.canApply() && list.bad.isEmpty() && !(tab == Tab.RAW && rawError != null);
             discard.enabled = s.dirty() && !s.applying();
@@ -428,7 +443,7 @@ final class DataPanel {
     }
 
     private void rawChanged(String text) {
-        if (syncing || !s.editable()) return;
+        if (syncing || !s.editable() || !Objects.equals(builtTarget, s.target())) return;
         rawEdited = true;
         try {
             rawError = s.replace(StringNbtReader.parse(text.trim()));

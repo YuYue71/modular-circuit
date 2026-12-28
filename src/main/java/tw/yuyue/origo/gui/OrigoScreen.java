@@ -299,13 +299,14 @@ public final class OrigoScreen extends Screen implements Themed {
     /** Whether f or anything under it matches the search; settings only when the query is not blank. */
     private boolean deepMatch(Feature f) {
         if (query.isBlank() || selfMatch(f) || anySettingMatch(f)) return true;
-        for (Feature c : children(f)) if (selfMatch(c) || anySettingMatch(c)) return true;
+        for (Feature c : children(f)) if (deepMatch(c)) return true;
         return false;
     }
 
+    /** Include nested shortcuts when marking a group or collecting the page reset targets. */
     private boolean modifiedDeep(Feature f) {
         if (manager.modified(f)) return true;
-        for (Feature c : children(f)) if (manager.modified(c)) return true;
+        for (Feature c : children(f)) if (modifiedDeep(c)) return true;
         return false;
     }
 
@@ -346,11 +347,12 @@ public final class OrigoScreen extends Screen implements Themed {
 
     /** A feature row and, when expanded, its description, key, settings and children in one block. */
     private void featureLines(List<Line> out, Feature f, int depth) {
-        out.add(new FeatureLine(f, depth));
+        // Search opens matching paths without changing the user's saved expansion choices.
         boolean searching = !query.isBlank();
         boolean narrow = searching && !selfMatch(f);
         boolean open = OPEN.contains("f:" + f.id()) || searching && (anySettingMatch(f)
-                || children(f).stream().anyMatch(c -> selfMatch(c) || anySettingMatch(c)));
+                || children(f).stream().anyMatch(this::deepMatch));
+        out.add(new FeatureLine(f, depth, open));
         if (!open) return;
         int inner = depth + 1;
         int start = out.size();
@@ -361,7 +363,7 @@ public final class OrigoScreen extends Screen implements Themed {
                     () -> client.setScreen(custom.settingsScreen(this)), inner));
         settingRows.append(out, f, inner, narrow ? this::matches : null, OPEN, () -> dirty = true);
         for (Feature c : children(f)) {
-            if (narrow && !selfMatch(c) && !anySettingMatch(c)) continue;
+            if (narrow && !deepMatch(c)) continue;
             featureLines(out, c, inner);
         }
         out.add(new FooterLine(f, inner));
@@ -541,14 +543,15 @@ public final class OrigoScreen extends Screen implements Themed {
     private final class FeatureLine extends Line {
         final Feature f;
         final Node main, pin;
-        final String openKey, caption;
+        final String caption;
         private String cachedKey, shortcut, title;
         private int cachedSpace, shortcutWidth, titlePixels;
         /** Set by paint, read by the Pin drawn after it. */
         boolean hovered;
 
-        FeatureLine(Feature f, int depth) {
-            openKey = "f:" + f.id();
+        final boolean open;
+        FeatureLine(Feature f, int depth, boolean open) {
+            this.open = open;
             caption = name(f).getString();
             this.f = f; this.depth = depth;
             if (f instanceof ToggleFeature) {
@@ -587,7 +590,6 @@ public final class OrigoScreen extends Screen implements Themed {
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
             boolean hover = mx >= x && mx < x + w && my >= y && my < y + height;
             hovered = hover;
-            boolean open = OPEN.contains(openKey);
             if (open || hover) Theme.box(ctx, x, y, w, height, open && !hover ? Theme.alpha(Theme.RAISED, 0x70) : Theme.alpha(Theme.HOVER, 0x90));
             boolean on = f instanceof ToggleFeature && manager.enabled(f);
             String key = manager.key(f);
@@ -771,9 +773,14 @@ public final class OrigoScreen extends Screen implements Themed {
 
     private void resetGroup(Feature owner) {
         conflictCache.clear();
-        manager.reset(owner);
-        for (var f : manager.features()) if (owner.id().equals(f.parentId())) manager.reset(f);
+        resetTree(owner);
         dirty = true;
+    }
+
+    /** Match modifiedDeep even for nested actions such as the note stage's build and clear keys. */
+    private void resetTree(Feature owner) {
+        manager.reset(owner);
+        for (Feature child : children(owner)) resetTree(child);
     }
 
     private void confirmResetPage() {

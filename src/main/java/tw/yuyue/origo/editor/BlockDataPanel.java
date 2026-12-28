@@ -320,17 +320,28 @@ final class BlockDataPanel {
         return w == null || live == null || s.pos == null || !Readings.receives(w, s.pos, live) ? null : Readings.received(w, s.pos, live);
     }
 
-    private Text receivedText() {
-        var r = received();
-        if (r == null || r.level() < 0) return Text.literal("?");
-        if (r.level() == 0 || r.device()) return Text.literal(Integer.toString(r.level()));
-        return t(r.strong() ? "received_strong" : "received_weak", r.level());
+    private @Nullable Readings.Received drawnPower;
+
+    /** Lazily share one reading between the visible label and its color, including in a scrolled list. */
+    private @Nullable Readings.Received samplePower() {
+        if (drawnPower == null) drawnPower = received();
+        return drawnPower;
     }
 
+    /** Format mixed inputs as total / strong, even when only the total is known. */
+    private Text receivedText() {
+        var r = samplePower();
+        if (r == null || r.level() < 0) return Text.literal("?");
+        if (r.level() == 0 || r.device()) return Text.literal(Integer.toString(r.level()));
+        if (r.split()) return Text.literal(r.level() + " / " + (r.strongLevel() < 0 ? "?" : r.strongLevel()));
+        return t(r.strongLevel() > 0 ? "received_strong" : "received_weak", r.level());
+    }
+
+    /** A split reading has no single strength class. */
     private int receivedColor() {
-        var r = received();
+        var r = samplePower();
         if (r == null || r.level() < 0) return Theme.MUTED;
-        return r.level() == 0 ? Theme.TEXT : r.device() ? DEVICE : r.strong() ? STRONG : WEAK;
+        return r.level() == 0 || r.split() ? Theme.TEXT : r.device() ? DEVICE : r.strongLevel() > 0 ? STRONG : WEAK;
     }
 
     /** The comparator helper: a target level and a filler item, Fill writes the Items; read only, the level alone. */
@@ -379,7 +390,9 @@ final class BlockDataPanel {
         Theme.box(ctx, x, y, w, h, Theme.alpha(Theme.PANEL, alpha));
         Theme.frame(ctx, x, y, w, h, Theme.alpha(Theme.EDGE, Math.min(255, alpha + 0x20)));
         List<Text> tip = header(ctx, mx, my, interactive);
+        drawnPower = null;
         var bodyTip = tab == Tab.LIST ? list.draw(ctx, x, bodyTop, w, bodyH, mx, my, interactive) : raw(ctx, mx, my);
+        drawnPower = null;
         if (bodyTip != null) tip = bodyTip;
         var footTip = footer(ctx, mx, my, interactive);
         if (footTip != null) tip = footTip;

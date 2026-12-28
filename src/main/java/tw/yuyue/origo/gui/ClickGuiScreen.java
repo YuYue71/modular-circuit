@@ -23,6 +23,8 @@ final class ClickGuiScreen extends Screen implements TypingScreen {
     private final MovementPass movement = new MovementPass();
     /** Where the last press went, so its drag and release follow it: a layer, or null for the quick panels. */
     private @Nullable CursorLayer pressed;
+    private int capturedButton = -1;
+    private double lastX, lastY;
 
     ClickGuiScreen(ClickGuiPanels panel, List<CursorLayer> layers) {
         super(Text.translatable("mc.feature.quick_panel_cursor.name"));
@@ -31,6 +33,7 @@ final class ClickGuiScreen extends Screen implements TypingScreen {
     }
 
     @Override protected void init() {
+        cancelPointer();
         panel.closeScreen = this::close;
         movement.start(client);
         for (var l : layers) l.opened();
@@ -67,12 +70,27 @@ final class ClickGuiScreen extends Screen implements TypingScreen {
     @Override public void tick() {
         movement.tick(client, typing());
         // Alt-Tab mid-drag: the release never arrives, so the gesture (and a held slider) ends here.
-        if (!client.isWindowFocused()) panel.cancel();
+        if (!client.isWindowFocused() || (pressed != null && !pressed.shown())) cancelPointer();
+        else panel.tickDrag();
+    }
+
+    /** Cancel panel actions without clicking. A text layer still needs its matching release to end selection. */
+    private void cancelPointer() {
+        var layer = pressed;
+        int button = capturedButton;
+        pressed = null;
+        capturedButton = -1;
+        panel.cancel();
+        if (layer != null) layer.release(lastX, lastY, button);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
-        pressed = null;
+        // A second button must not steal a drag or blur the active layer's text field.
+        if (capturedButton >= 0) return true;
+        lastX = mx;
+        lastY = my;
         if (quick() && panel.press(mx, my, button)) {
+            capturedButton = button;
             for (var l : layers) if (l.shown()) l.pressedElsewhere();
             return true;
         }
@@ -83,20 +101,28 @@ final class ClickGuiScreen extends Screen implements TypingScreen {
         }
         if (took == null) return super.mouseClicked(mx, my, button);
         for (var l : layers) if (l != took && l.shown()) l.pressedElsewhere();
+        capturedButton = button;
         pressed = took;
         return true;
     }
 
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button != capturedButton) return true;
+        lastX = mx;
+        lastY = my;
         if (pressed != null) pressed.drag(mx, my, button);
         else panel.drag(mx, my, button, width, height);
         return true;
     }
 
     @Override public boolean mouseReleased(double mx, double my, int button) {
-        if (pressed != null) pressed.release(mx, my, button);
-        else panel.release(mx, my, button);
+        if (button != capturedButton) return true;
+        // Release ownership first: a panel action can synchronously remove this screen.
+        var layer = pressed;
         pressed = null;
+        capturedButton = -1;
+        if (layer != null) layer.release(mx, my, button);
+        else panel.release(mx, my, button);
         return true;
     }
 
@@ -121,6 +147,7 @@ final class ClickGuiScreen extends Screen implements TypingScreen {
     }
 
     @Override public void removed() {
+        cancelPointer();
         panel.closed();
         panel.closeScreen = () -> {};
         for (var l : layers) l.closed();

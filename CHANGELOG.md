@@ -1,3 +1,12 @@
+# 3.1.1
+
+- The pearl cannon calculator searches nearby feasible TNT counts first, keeps coordinates across screen changes and preserves launch height in PCRS exports.
+- Quick panels track the mouse button that started a drag and scroll the destination panel. Search, change indicators and group resets include nested settings.
+- Block data shows total and strong power separately when they differ. The help explains live readings and nominal delay.
+- Item edits stop if the stack changes. Entity data clears stale replies and refreshes after a write or a change of permissions.
+- Biome borders refresh after large moves and warn when lines are cut off. Nearby entity counts skip unnecessary work when hidden.
+- Keep note block pitch runs once per press. Release and press again to repeat. An interrupted cycle can leave the pitch changed.
+
 # 3.1.0
 
 - The mod is renamed from Modular Circuit to Origo (原初 in the Chinese documents), with the mod ID origo and the file origo-<version>.jar; the game shows the name Origo in every language. Its folder moves to config/origo: the first start copies the whole config/modular_circuit there, so settings, keys, commands, songs, books, sequences and pearl cannons carry over, and the old folder is left as it was. /origo opens the menu and /origo cancel stops a macro; /modularcircuit still works. A Modular Circuit JAR left in the mods folder is skipped, so only Origo loads.

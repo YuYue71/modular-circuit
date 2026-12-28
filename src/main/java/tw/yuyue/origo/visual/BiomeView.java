@@ -43,7 +43,7 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
     private static final byte NONE = 0, OTHER = 1, OPEN = 2;
 
     /** A finished pass: the biome, its block count on the layer, the layer's Y, and its border as merged segments. */
-    private record Pass(RegistryEntry<Biome> biome, int blocks, int y, boolean open, int[] segments, byte[] kinds) {}
+    private record Pass(RegistryEntry<Biome> biome, int blocks, int y, boolean open, boolean truncated, int[] segments, byte[] kinds) {}
     private Pass shown;
 
     // The pass under way: a breadth-first fill over the (2r+1)^2 square around origin, index = (dx+r) + (dz+r)*side.
@@ -61,7 +61,7 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
 
     public String id() { return "biome_view"; }
 
-    public void onDisable() { shown = null; running = false; world = null; queue = null; seen = inside = other = null; }
+    public void onDisable() { shown = null; running = false; world = null; origin = null; target = null; queue = null; seen = inside = other = null; }
 
     public void tick() {
         var client = MinecraftClient.getInstance();
@@ -69,6 +69,11 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
         if (client.world != world) { onDisable(); world = client.world; }
         var feet = client.player.getBlockPos();
         var at = new BlockPos(feet.getX(), layer(feet.getY()), feet.getZ());
+        // Never publish a fill for a previous layer, biome or distant column. Small steps can finish.
+        if (origin != null && (invalidated(origin, at, r, range.get()) || !world.getBiome(at).equals(target))) {
+            running = false;
+            shown = null;
+        }
         if (!running && stale(at)) start(at);
         if (running) step();
     }
@@ -87,13 +92,16 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
         return MathHelper.clamp(y, world.getBottomY(), world.getTopY() - 1);
     }
 
-    /** Whether the shown pass no longer fits the player's column on the layer at. */
+    /** Restart a partial fill only for a changed layer, setting or substantial displacement. */
+    static boolean invalidated(BlockPos origin, BlockPos at, int radius, int wanted) {
+        return at.getY() != origin.getY() || radius != wanted
+                || Math.max(Math.abs(at.getX() - origin.getX()), Math.abs(at.getZ() - origin.getZ())) >= Math.max(8, radius / 2);
+    }
+
+    /** Ordinary movement refreshes the last finished pass without starving a long scan. */
     private boolean stale(BlockPos at) {
-        var s = shown;
-        if (s == null || origin == null) return true;
-        if (at.getY() != s.y || Math.abs(at.getX() - origin.getX()) + Math.abs(at.getZ() - origin.getZ()) >= 4) return true;
-        if (r != range.get() || Util.getMeasuringTimeMs() - startedAt > 5000) return true;
-        return !world.getBiome(at).equals(s.biome);
+        return shown == null || origin == null || Util.getMeasuringTimeMs() - startedAt > 5000
+                || Math.abs(at.getX() - origin.getX()) + Math.abs(at.getZ() - origin.getZ()) >= 4;
     }
 
     private void start(BlockPos at) {
@@ -158,6 +166,7 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
     /** Merges the inside cells' edges into runs along rows (north and south) and columns (west and east). */
     private Pass border() {
         var segments = new ArrayList<int[]>();
+        boolean truncated = false;
         int ox = origin.getX() - r, oz = origin.getZ() - r;
         // dir 0: north edge (line along x at z), 1: south (at z + 1), 2: west (line along z at x), 3: east (at x + 1).
         for (int dir = 0; dir < 4; dir++) {
@@ -177,7 +186,8 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
                         };
                     }
                     if (kind == runKind) continue;
-                    if (runKind != NONE && segments.size() < MAX_SEGMENTS) {
+                    if (runKind != NONE && segments.size() >= MAX_SEGMENTS) truncated = true;
+                else if (runKind != NONE) {
                         int line = a + (dir == 1 || dir == 3 ? 1 : 0);
                         segments.add(rows ? new int[]{ox + runStart, oz + line, ox + b, oz + line, runKind}
                                 : new int[]{ox + line, oz + runStart, ox + line, oz + b, runKind});
@@ -194,7 +204,7 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
             System.arraycopy(s, 0, coords, i * 4, 4);
             kinds[i] = (byte) s[4];
         }
-        return new Pass(target, blocks, origin.getY(), open, coords, kinds);
+        return new Pass(target, blocks, origin.getY(), open, truncated, coords, kinds);
     }
 
     void draw(WorldRenderContext ctx, Painter p) {
@@ -213,12 +223,15 @@ final class BiomeView extends Visuals.Overlay implements HudRenderer {
         var s = shown;
         String text = s == null ? I18n.translate("mc.feature.biome_view.scanning")
                 : I18n.translate(s.open ? "mc.feature.biome_view.hud_line_open" : "mc.feature.biome_view.hud_line", name(s.biome), s.blocks, s.y);
+        if (s != null && s.truncated) text = I18n.translate("mc.feature.biome_view.truncated") + " " + text;
         var font = client.textRenderer;
+        int available = Math.max(1, ctx.getScaledWindowWidth() - 12);
+        if (font.getWidth(text) > available) text = font.trimToWidth(text, Math.max(0, available - font.getWidth("..."))) + "...";
         int w = font.getWidth(text);
         // Top right below the status effect icons (vanilla draws good effects in a row at y 1 and bad ones at y 27),
-        // or top left below the lines other overlays keep there. Tick monitor at the top right can share the spot.
+        // or top left below the lines other overlays keep there. Leave room for the tick monitor's first row.
         boolean left = hud.get().equals("top_left");
-        int y = left ? 44 : 4;
+        int y = left ? 44 : 17;
         if (!left) for (var effect : client.player.getStatusEffects()) {
             if (!effect.shouldShowIcon()) continue;
             y = Math.max(y, effect.getEffectType().isBeneficial() ? 30 : 56);

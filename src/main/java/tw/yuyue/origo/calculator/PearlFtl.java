@@ -58,7 +58,7 @@ import tw.yuyue.origo.calculator.PearlSolver.Result;
  * Risk: settings files come from other players; reading throws IllegalArgumentException (or Gson's exceptions) for
  * anything that is not one, and callers turn that into a message. Unknown fields are ignored, so files of newer
  * versions still read. Pure JSON and math, no game classes.
- * Depends on: PearlCannon.Vec, PearlSolver.Result (orders), Gson.
+ * Depends on: PearlCannon.Vec, PearlSolver (orders and PCRS start position), Gson.
  */
 final class PearlFtl {
     private PearlFtl() {}
@@ -287,10 +287,23 @@ final class PearlFtl {
 
     private static boolean side(int d) { return Integer.bitCount(d) == 1; }
 
+    /** JSON exponents can overflow even when the token itself is a valid number. */
+    private static double finite(JsonElement value) {
+        double n = value.getAsDouble();
+        if (!Double.isFinite(n)) throw new IllegalArgumentException("Non-finite cannon value");
+        return n;
+    }
+
+    /** Reject truncated counts and wrapped integer limits before merging imported cannons. */
+    private static int integer(double n) {
+        if (n != (int) n) throw new IllegalArgumentException("Invalid cannon integer");
+        return (int) n;
+    }
+
     /** A number under either spelling of its key, or null. */
     private static Double number(JsonObject o, String a, String b) {
         JsonElement e = o.has(a) ? o.get(a) : o.get(b);
-        return e == null || e.isJsonNull() ? null : e.getAsDouble();
+        return e == null || e.isJsonNull() ? null : finite(e);
     }
 
     /** A vector {X, Y, Z} (PascalCase, or x y z of PCRS's calculator); y may be missing (0). */
@@ -303,7 +316,7 @@ final class PearlFtl {
 
     private static List<Integer> ints(JsonObject o, String key) {
         var out = new ArrayList<Integer>();
-        if (o.get(key) instanceof JsonArray a) for (var e : a) out.add(e.getAsInt());
+        if (o.get(key) instanceof JsonArray a) for (var e : a) out.add(integer(finite(e)));
         return out;
     }
 
@@ -316,7 +329,7 @@ final class PearlFtl {
     private static Cannon cannon(JsonObject o, String nameKey, String redKey) {
         var c = new Cannon();
         if (o.has(nameKey) && !o.get(nameKey).isJsonNull()) c.name = o.get(nameKey).getAsString();
-        if (o.has("MaxTNT")) c.maxTnt = o.get("MaxTNT").getAsInt();
+        if (o.has("MaxTNT")) c.maxTnt = integer(finite(o.get("MaxTNT")));
         int red = parseDirection(o.get(redKey));
         if (corner(red)) c.red = red;
         c.northWest = vec(o, "NorthWestTNT");
@@ -324,8 +337,8 @@ final class PearlFtl {
         c.southWest = vec(o, "SouthWestTNT");
         c.southEast = vec(o, "SouthEastTNT");
         if (o.get("Offset") instanceof JsonObject off) {
-            c.offsetX = off.get("X").getAsDouble();
-            c.offsetZ = off.get("Z").getAsDouble();
+            c.offsetX = finite(off.get("X"));
+            c.offsetZ = finite(off.get("Z"));
         }
         if (!(o.get("Pearl") instanceof JsonObject pearl)) throw new IllegalArgumentException("Pearl");
         c.pearl = vec(pearl, "Position");
@@ -341,7 +354,7 @@ final class PearlFtl {
         var c = new Cannon();
         c.name = "PCRS";
         Double max = number(o, "max_tnt", "max_tnt");
-        if (max != null) c.maxTnt = (int) Math.round(max);
+        if (max != null) c.maxTnt = integer(max);
         int red = parseDirection(o.get("default_red_tnt_position"));
         if (corner(red)) c.red = red;
         c.northWest = vec(o, "north_west_tnt");
@@ -369,12 +382,12 @@ final class PearlFtl {
         c.vector = "Vector3D".equalsIgnoreCase(mode);
         if (o.has("VerticalTNT") || o.has("vertical_tnt")) c.vertical = vec(o, o.has("VerticalTNT") ? "VerticalTNT" : "vertical_tnt");
         Double maxVertical = number(o, "MaxVerticalTNT", "max_vertical_tnt");
-        if (maxVertical != null) c.maxVertical = (int) Math.round(maxVertical);
+        if (maxVertical != null) c.maxVertical = integer(maxVertical);
         Double y = number(o, "CannonY", "CannonY");
-        if (y != null) c.cannonY = (int) Math.floor(y);
+        if (y != null) c.cannonY = integer(Math.floor(y));
         var values = ints(o, "RedValues");
         Double count = number(o, "SideMode", "SideMode");
-        if (count != null && count >= 0 && count < values.size()) values = new ArrayList<>(values.subList(0, count.intValue()));
+        if (count != null && count >= 0 && count < values.size()) values = new ArrayList<>(values.subList(0, integer(count)));
         c.bitValues = values;
         c.bitMasks = new int[4];
         if (o.get("DirectionMasks") instanceof JsonObject masks) {
@@ -425,11 +438,11 @@ final class PearlFtl {
         }
         double tx = 0, tz = 0, ty = Double.NaN;
         if (root.get("Destination") instanceof JsonObject d) {
-            tx = d.get("X").getAsDouble();
-            tz = d.get("Z").getAsDouble();
+            tx = finite(d.get("X"));
+            tz = finite(d.get("Z"));
         }
-        if (root.has("DestinationY") && !root.get("DestinationY").isJsonNull()) ty = root.get("DestinationY").getAsDouble();
-        int weight = root.has("TNTWeight") ? root.get("TNTWeight").getAsInt() : 0;
+        if (root.has("DestinationY") && !root.get("DestinationY").isJsonNull()) ty = finite(root.get("DestinationY"));
+        int weight = root.has("TNTWeight") ? integer(finite(root.get("TNTWeight"))) : 0;
         boolean intercept = root.has("PlaneIntercept") && root.get("PlaneIntercept").getAsBoolean();
         return new Collection(cannons, selected, tx, ty, tz, weight, intercept);
     }
@@ -507,20 +520,21 @@ final class PearlFtl {
      * offset moves into the pearl and the TNT spots move against it: the same cannon, pushes unchanged.
      */
     static String writePcrs(Cannon c) {
-        Vec offset = c.offsetInside() ? new Vec(c.offsetX, 0, c.offsetZ) : new Vec(0, 0, 0);
+        // PCRS has no CannonY. Move every TNT with the pearl to preserve relative explosion geometry.
+        Vec shift = new Vec(c.offsetInside() ? c.offsetX : 0, -(double) c.shift(), c.offsetInside() ? c.offsetZ : 0);
         var o = new JsonObject();
-        o.add("NorthEastTNT", vec(c.northEast.minus(offset), true));
-        o.add("NorthWestTNT", vec(c.northWest.minus(offset), true));
-        o.add("SouthEastTNT", vec(c.southEast.minus(offset), true));
-        o.add("SouthWestTNT", vec(c.southWest.minus(offset), true));
+        o.add("NorthEastTNT", vec(c.northEast.minus(shift), true));
+        o.add("NorthWestTNT", vec(c.northWest.minus(shift), true));
+        o.add("SouthEastTNT", vec(c.southEast.minus(shift), true));
+        o.add("SouthWestTNT", vec(c.southWest.minus(shift), true));
         var pearl = new JsonObject();
-        pearl.add("Position", vec(c.pearl.add(offset), true));
+        pearl.add("Position", vec(PearlSolver.start(c), true));
         pearl.add("Motion", vec(c.motion, true));
         o.add("Pearl", pearl);
         o.addProperty("MaxTNT", c.maxTnt);
         o.addProperty("DefaultRedTNTDirection", directionName(c.red));
         o.addProperty("DefaultBlueTNTDirection", directionName(c.blue()));
-        writeExtras(o, c, offset);
+        writeExtras(o, c, shift);
         return new GsonBuilder().setPrettyPrinting().create().toJson(o);
     }
 

@@ -242,10 +242,16 @@ final class ClickGuiPanel {
     /** Scrolls by pixels, within the content. */
     void scrollBy(int pixels) { scroll = Math.max(0, Math.min(content - view, scroll + pixels)); }
 
-    /** While a row is dragged past the body's top or bottom edge, the body scrolls so every gap can be reached. */
+    /** A header or folded panel has no visible insertion point. */
+    boolean acceptsDrop(double mx, double my) {
+        return !manager.panelCollapsed(index) && inBody(mx, my);
+    }
+
+    /** Scroll the receiving panel inside its edges, leaving a neutral band even in short views. */
     void edgeScroll(double my) {
-        if (my < bodyTop) scrollBy(-3);
-        else if (my >= bodyTop + view) scrollBy(3);
+        int edge = Math.min(ROW, view / 3);
+        if (my < bodyTop + edge) scrollBy(-3);
+        else if (my >= bodyTop + view - edge) scrollBy(3);
     }
 
     /** Folds the feature's block out, or in when it is already out. */
@@ -317,6 +323,7 @@ final class ClickGuiPanel {
         if (drop >= 0) {
             // The gap before feature row `drop`, or after everything when it is past the last row.
             int lineY = drop < features.size() ? top(features.get(drop)) : bodyTop + content - scroll;
+            lineY = Math.max(bodyTop + 1, Math.min(lineY, bodyTop + view));
             Theme.bar(ctx, x + 2, lineY - 1, x + w - 2, lineY, Theme.MARK);
         }
         ctx.disableScissor();

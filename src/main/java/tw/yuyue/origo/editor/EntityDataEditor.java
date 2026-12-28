@@ -63,7 +63,14 @@ public final class EntityDataEditor implements ToggleFeature, HudRenderer, World
     public boolean requiresWorld() { return true; }
     public List<Setting<?>> settings() { return settings; }
 
+    // Cursor layers remain registered while paused. Follow actual activation, including held keys.
+    private boolean active;
+
+    @Override public void onEnable() { active = true; }
+
     @Override public void onDisable() {
+        active = false;
+        place.cancel();
         session.reset();
         if (panel != null) panel.closed();
     }
@@ -105,7 +112,7 @@ public final class EntityDataEditor implements ToggleFeature, HudRenderer, World
     }
 
     private final class Layer implements CursorLayer {
-        @Override public boolean shown() { return registrar.enabled(EntityDataEditor.this) && MinecraftClient.getInstance().player != null; }
+        @Override public boolean shown() { return active && MinecraftClient.getInstance().player != null; }
         @Override public void layout(int w, int h) { EntityDataEditor.this.layout(w, h); }
         @Override public void render(DrawContext ctx, int mx, int my) { panel().render(ctx, mx, my, true); }
         /**

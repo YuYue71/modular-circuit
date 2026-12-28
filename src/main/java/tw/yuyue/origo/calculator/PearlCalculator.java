@@ -77,6 +77,7 @@ public final class PearlCalculator implements ScreenProvider {
     /** Loaded on first open; always at least one. */
     private static List<Cannon> cannons;
     private static int selected;
+    private static boolean preserveUnreadable;
     /** The target; targetY is NaN when none was given (a standard cannon without the intercept needs none). */
     private static double targetX, targetY = Double.NaN, targetZ;
     private static boolean intercept;
@@ -109,7 +110,8 @@ public final class PearlCalculator implements ScreenProvider {
                 for (int i = 0; i < cannons.size(); i++) if (cannons.get(i).name.equals(c.selected())) selected = i;
             }
         } catch (Exception e) {
-            // Unreadable or hand-broken file: start with the default cannon; the next save writes a valid file.
+            // A screen change also saves. Keep the original even if stricter validation rejected it.
+            preserveUnreadable = true;
             cannons.clear();
         }
         if (cannons.isEmpty()) cannons.add(new Cannon());
@@ -126,6 +128,10 @@ public final class PearlCalculator implements ScreenProvider {
         ensureLoaded();
         try {
             Files.createDirectories(dir());
+            if (preserveUnreadable) {
+                Files.copy(file(), file().resolveSibling(file().getFileName() + ".invalid-" + System.currentTimeMillis()));
+                preserveUnreadable = false;
+            }
             Files.writeString(file(), all(), StandardCharsets.UTF_8);
             return true;
         } catch (Exception e) {
@@ -261,18 +267,20 @@ public final class PearlCalculator implements ScreenProvider {
         private Text status = ui("pearl_ftl_hint"), detail = Text.empty();
         private int statusColor = DIM, detailColor = DIM;
 
+        private Cannon displayed;
+
         Main(Screen parent) { super(parent, "pearl_calculator"); }
 
         @Override protected void init() {
             ensureLoaded();
             layout(430, 330);
             var c = cannon();
-            fields.put("px", num(c.pearl.x()));
-            fields.put("pz", num(c.pearl.z()));
-            fields.put("cy", Integer.toString(c.cannonY != null ? c.cannonY : c.recordedY()));
-            fields.put("tx", num(targetX));
-            fields.put("ty", Double.isNaN(targetY) ? "" : num(targetY));
-            fields.put("tz", num(targetZ));
+            if (displayed != c) {
+                resetCannon();
+            }
+            fields.putIfAbsent("tx", num(targetX));
+            fields.putIfAbsent("ty", Double.isNaN(targetY) ? "" : num(targetY));
+            fields.putIfAbsent("tz", num(targetZ));
             fields.putAll(SESSION);
             button(span - 62, 2, 62, Text.translatable("mc.gui.back"), this::close);
             button(span - 62 - 4 - BW, 2, BW, t("pearl_custom"), () -> client.setScreen(new PearlCustom(this)));
@@ -282,7 +290,7 @@ public final class PearlCalculator implements ScreenProvider {
             button(lx, 24, span - lx - BW - 4, Text.literal(c.name + "  (" + (selected + 1) + "/" + cannons.size() + ")" + tag), () -> {
                 save();
                 selected = (selected + 1) % cannons.size();
-                clearReset();
+                clearAndInit();
             });
             button(span - BW, 24, BW, t("pearl_edit"), () -> client.setScreen(new Edit(this)));
 
@@ -305,6 +313,7 @@ public final class PearlCalculator implements ScreenProvider {
             value(186, 84, 44, "spread", s -> SESSION.put("spread", s));
             button(234, 84, span - BW - 4 - 234, t(intercept ? "pearl_intercept_on" : "pearl_intercept_off"), () -> {
                 intercept = !intercept;
+                invalidateResults();
                 clearAndInit();
             });
             button(span - BW, 84, BW, t("pearl_calc"), this::calculate);
@@ -321,6 +330,7 @@ public final class PearlCalculator implements ScreenProvider {
                 int at = 0;
                 while (PearlFtl.SIDES[at] != fireDirection) at++;
                 fireDirection = PearlFtl.SIDES[(at + 1) % 4];
+                invalidateResults();
                 clearAndInit();
             });
             button(x + dw + 4, 104, left - dw - 4, t("pearl_order", t("pearl_order_" + ORDERS[order])), () -> {
@@ -331,15 +341,34 @@ public final class PearlCalculator implements ScreenProvider {
             button(span - BW, 104, BW, t("pearl_simulate"), this::simulate);
         }
 
-        /** Re-reads the fields from the selected cannon (after switching cannons or editing). */
-        private void clearReset() {
+        /** Only a new or edited cannon replaces the muzzle draft. Keep the target across cannon changes. */
+        private void resetCannon() {
+            var c = cannon();
+            displayed = c;
+            fields.put("px", num(c.pearl.x()));
+            fields.put("pz", num(c.pearl.z()));
+            fields.put("cy", Integer.toString(c.cannonY != null ? c.cannonY : c.recordedY()));
+            invalidateResults();
+        }
+
+        /** Explicit target sources replace just the target draft, including an optional Y. */
+        private void resetTarget() {
+            fields.put("tx", num(targetX));
+            fields.put("ty", Double.isNaN(targetY) ? "" : num(targetY));
+            fields.put("tz", num(targetZ));
+            invalidateResults();
+        }
+
+        /** Discard the backing search too, so sorting cannot bring back rows for old inputs. */
+        private void invalidateResults() {
+            scroll = 0;
+            header = List.of();
             rows = List.of();
             results = List.of();
             search = null;
             status = ui("pearl_ftl_hint");
             statusColor = DIM;
             detail = Text.empty();
-            clearAndInit();
         }
 
         /** A number field: the text is kept, and applied through apply when it parses. */
@@ -347,6 +376,8 @@ public final class PearlCalculator implements ScreenProvider {
 
         private void value(int x, int y, int w, String key, Text hint, Consumer<String> apply) {
             field(x, y, w, 24, fields.get(key), hint, s -> {
+                if (search == null || !(key.equals("red") || key.equals("blue") || key.equals("vert")))
+                    invalidateResults();
                 fields.put(key, s);
                 try { apply.accept(s); } catch (IllegalArgumentException ignored) { /* reported on Calculate */ }
             });
@@ -364,6 +395,7 @@ public final class PearlCalculator implements ScreenProvider {
             c.pearl = new Vec(p.getX(), c.pearl.y(), p.getZ());
             int y = MathHelper.floor(p.getY());
             c.cannonY = y == c.recordedY() ? null : y;
+            resetCannon();
             say(t("pearl_filled_pearl"), GOLD);
             clearAndInit();
         }
@@ -373,6 +405,7 @@ public final class PearlCalculator implements ScreenProvider {
             targetX = client.player.getX();
             targetY = client.player.getY();
             targetZ = client.player.getZ();
+            resetTarget();
             say(t("pearl_filled_target"), GOLD);
             clearAndInit();
         }
@@ -386,6 +419,7 @@ public final class PearlCalculator implements ScreenProvider {
             targetX = b.getBlockPos().getX() + .5;
             targetY = b.getBlockPos().getY() + 1;
             targetZ = b.getBlockPos().getZ() + .5;
+            resetTarget();
             say(t("pearl_filled_target"), GOLD);
             clearAndInit();
         }
@@ -397,6 +431,7 @@ public final class PearlCalculator implements ScreenProvider {
             targetX = at[0];
             targetY = at[1];
             targetZ = at[2];
+            resetTarget();
             say(t("pearl_pasted"), GOLD);
             clearAndInit();
         }
@@ -423,17 +458,21 @@ public final class PearlCalculator implements ScreenProvider {
         private boolean apply() {
             try {
                 var c = cannon();
-                c.pearl = new Vec(parse(fields.get("px"), "px"), c.pearl.y(), parse(fields.get("pz"), "pz"));
+                Vec pearl = new Vec(parse(fields.get("px"), "px"), c.pearl.y(), parse(fields.get("pz"), "pz"));
                 int cy = whole(fields.get("cy"), "cy", -100000, 100000);
-                c.cannonY = cy == c.recordedY() ? null : cy;
-                targetX = parse(fields.get("tx"), "tx");
+                double tx = parse(fields.get("tx"), "tx");
                 String y = fields.get("ty");
-                targetY = y == null || y.isBlank() ? Double.NaN : parse(y, "ty");
-                targetZ = parse(fields.get("tz"), "tz");
+                double ty = y == null || y.isBlank() ? Double.NaN : parse(y, "ty");
+                double tz = parse(fields.get("tz"), "tz");
                 int min = whole(fields.get("tmin"), "tmin", 0, MAX_TICKS), max = whole(fields.get("tmax"), "tmax", 1, MAX_TICKS);
                 if (min > max) throw new IllegalArgumentException("tmin");
                 double spread = parse(fields.get("spread"), "spread");
                 if (spread <= 0 || spread > MAX_SPREAD) throw new IllegalArgumentException("spread");
+                c.pearl = pearl;
+                c.cannonY = cy == c.recordedY() ? null : cy;
+                targetX = tx;
+                targetY = ty;
+                targetZ = tz;
                 return true;
             } catch (IllegalArgumentException e) {
                 say(t("pearl_ftl_bad", label(e.getMessage())), RED);
@@ -501,15 +540,15 @@ public final class PearlCalculator implements ScreenProvider {
             }
             rows = out;
             if (list.isEmpty()) {
-                say(t("pearl_ftl_none_range", fields.get("tmin"), fields.get("tmax"), fields.get("spread")), RED);
+                say(s.capped() ? t("logic_incomplete") : t("pearl_ftl_none_range", fields.get("tmin"), fields.get("tmax"), fields.get("spread")), RED);
                 return;
             }
             Result best = list.get(0);
             pick(best);
+            if (s.capped() && list.size() >= PearlSolver.MAX_RESULTS) note(t("pearl_capped", list.size()), RED);
             String angle = f1(s.angle());
             say(vector ? t("pearl_ftl_best_3d", best.red(), best.blue(), best.vertical(), best.tick(), f3(best.distance()), side(s.direction()), angle)
                     : t("pearl_ftl_best", best.red(), best.blue(), best.tick(), f3(best.distance()), side(s.direction()), angle), GOLD);
-            if (s.capped()) note(t("pearl_capped", PearlSolver.MAX_RESULTS), RED);
         }
 
         /** Puts a result's counts in the fields for Simulate and its bits on the detail line. */
@@ -518,7 +557,10 @@ public final class PearlCalculator implements ScreenProvider {
             SESSION.put("blue", Integer.toString(r.blue()));
             SESSION.put("vert", Integer.toString(r.vertical()));
             if (search != null) fireDirection = search.direction();
-            note(bits(cannon(), r.red(), r.blue(), fireDirection), GOLD);
+            Text settings = bits(cannon(), r.red(), r.blue(), fireDirection);
+            if (search != null && search.capped()) {
+                note(Text.empty().append(t("logic_incomplete")).append(" (" + results.size() + ")  ").append(settings), RED);
+            } else note(settings, GOLD);
         }
 
         /** Dispenser groups making a count, "32+2", with what is left over when they cannot make it exactly. */
@@ -986,6 +1028,7 @@ public final class PearlCalculator implements ScreenProvider {
 
         @Override public void close() {
             boolean written = commit();
+            if (parent instanceof Main m) m.resetCannon();
             if (!bad.isEmpty()) {
                 // Leave with the last good values but say which fields were not taken.
                 parentNotice(t("pearl_edit_bad", String.join(", ", bad)));

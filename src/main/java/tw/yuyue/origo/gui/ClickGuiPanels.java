@@ -46,6 +46,7 @@ final class ClickGuiPanels {
     private double grabX, grabY, pressX, pressY;
     /** Insertion index among dropPanel's feature rows while a row is dragged, or -1. */
     private int drop = -1;
+    private double dragX, dragY;
 
     /** Closes the panels' screen; set by ClickGuiScreen while it is open. */
     Runnable closeScreen = () -> {};
@@ -165,19 +166,33 @@ final class ClickGuiPanels {
             case FEATURE -> {
                 if (b != 0 || !moved && Math.abs(my - pressY) <= 4 && Math.abs(mx - pressX) <= 4) return;
                 moved = true;
-                if (mx >= owner.x && mx < owner.x + owner.w) owner.edgeScroll(my);
-                // The gap goes to the panel under the pointer; a full other panel takes nothing.
-                ClickGuiPanel p = top(mx, my);
-                if (p != null && p != owner && manager.pinCount(p.index) >= FeatureManager.PANEL_SIZE) p = null;
-                dropPanel = p;
-                drop = p == null ? -1 : p.gapAt(my);
+                dragX = mx;
+                dragY = my;
+                updateDrop(mx, my, false);
             }
             default -> {}
         }
     }
 
+    /** Tick rather than mouse movement drives scrolling, including while the pointer is stationary. */
+    void tickDrag() {
+        if (moved && target == Target.FEATURE) updateDrop(dragX, dragY, true);
+    }
+
+    /** Only a visible body accepts a row. A full panel can still reorder its own pins. */
+    private void updateDrop(double mx, double my, boolean scroll) {
+        ClickGuiPanel p = top(mx, my);
+        if (p != null && (!p.acceptsDrop(mx, my)
+                || (p != owner && manager.pinCount(p.index) >= FeatureManager.PANEL_SIZE))) p = null;
+        if (scroll && p != null) p.edgeScroll(my);
+        dropPanel = p;
+        drop = p == null ? -1 : p.gapAt(my);
+    }
+
     void release(double mx, double my, int b) {
         if (b != button) return;
+        // The pointer or panel can move after the last drag event.
+        if (moved && target == Target.FEATURE) updateDrop(mx, my, false);
         Target t = target;
         ClickGuiPanel p = owner, to = dropPanel;
         Item item = pressed;

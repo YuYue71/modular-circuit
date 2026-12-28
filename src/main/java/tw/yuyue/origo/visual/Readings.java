@@ -91,32 +91,41 @@ public final class Readings {
     }
 
     /**
-     * The strongest level a block takes from its neighbors. device: the block is a mechanism, which strong and weak
-     * power drive alike; strong (a solid block only) means a neighbor other than dust powers it strongly.
+     * A solid block can receive more from dust than it can pass back to dust. Keep those maxima separate.
+     * A mechanism only uses level. A negative maximum means a missing input could still change it.
      */
-    public record Received(int level, boolean strong, boolean device) {}
+    public record Received(int level, int strongLevel, boolean device) {
+        /** Show a second number only when a single strong or weak label would be misleading. */
+        public boolean split() {
+            return !device && level > 0 && strongLevel != 0 && strongLevel != level;
+        }
+    }
+
+    /** A known 15 settles this maximum even when another neighbor is unavailable. */
+    static int peak(int a, int b) {
+        if (a == 15 || b == 15) return 15;
+        return a < 0 || b < 0 ? -1 : Math.max(a, b);
+    }
 
     /**
-     * What a block takes from its neighbors, as vanilla reads it. A mechanism: what each neighbor emits into it (a
-     * piston not from its front), the way it decides to act. A solid block: the strong power each neighbor puts into
-     * it, dust pointing into it included, which is what a repeater, comparator or mechanism next to it reads from it;
-     * strong when a neighbor other than dust gives it, so it also powers dust. Unlike the power state overlay this
-     * replaced, what only emits weak power, such as a redstone block or a torch beside the block, does not count:
-     * vanilla gives the block nothing from it. Level -1 when a neighbor's output is unknown on this client. Only for a block receives() accepts.
+     * Read direct neighbors only. A mechanism takes emitted power (excluding a piston's front).
+     * For a conductor, dust contributes to the total but cannot feed other dust through this block.
+     * An unloaded neighbor may be a non-dust source, so its strong contribution is unknown too.
      */
     public static Received received(ClientWorld world, BlockPos pos, BlockState state) {
         boolean piston = state.getBlock() instanceof PistonBlock, device = inferred(state);
-        int level = 0;
-        boolean strong = false;
+        int level = 0, strongLevel = 0;
         for (Direction side : SIDES) {
             if (piston && side == state.get(PistonBlock.FACING)) continue;
             var source = pos.offset(side);
-            // A conducting neighbor can drive a mechanism (emitted), but cannot energize another solid block (strong).
             int value = device ? emitted(world, source, side) : strong(world, source, side);
-            level = max(level, value);
-            if (value > 0 && !world.getBlockState(source).isOf(Blocks.REDSTONE_WIRE)) strong = true;
+            level = peak(level, value);
+            if (!device && (value < 0 || value > 0 && !world.getBlockState(source).isOf(Blocks.REDSTONE_WIRE)))
+                strongLevel = peak(strongLevel, value);
+            // A dust input of 15 does not settle the strong level. Keep checking the other neighbors.
+            if (device ? level == 15 : strongLevel == 15) break;
         }
-        return new Received(level, strong && !device, device);
+        return new Received(level, strongLevel, device);
     }
 
     static int signal(ClientWorld world, BlockPos pos, BlockState state) {

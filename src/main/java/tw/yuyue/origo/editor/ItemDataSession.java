@@ -45,7 +45,10 @@ final class ItemDataSession implements DataPanel.Subject {
     int version;
     private @Nullable HandledScreen<?> screen;
     @Nullable Slot slot;
-    /** The slot's stack as a tag; null for an empty slot or none. */
+    // Freeze the original tag on the first edit. Slot identity alone cannot detect swaps or count changes.
+    private boolean replaced;
+    private Object view = new Object();
+    /** The slot snapshot, or the base of the pending draft. Null for an empty slot or none. */
     @Nullable NbtCompound nbt;
     final TagEdits edits = new TagEdits();
     private @Nullable Text note;
@@ -74,19 +77,39 @@ final class ItemDataSession implements DataPanel.Subject {
         else if (!edits.dirty() && pending == null && hovered != null && hovered != slot && hovered.hasStack()) retarget(hovered);
         if (slot == null) return;
         var stack = slot.getStack();
-        NbtCompound now = stack.isEmpty() ? null : stack.writeNbt(new NbtCompound());
-        if (!Objects.equals(now, nbt)) { nbt = now; version++; }
         var p = pending;
-        if (p == null) return;
-        if (ItemStack.areEqual(stack, p.wanted)) {
-            pending = null;
-            edits.clear();
-            say(false, DataPanel.t(p.creative ? "item.applied_creative" : "item.applied"));
-        } else if (Util.getMeasuringTimeMs() - p.at > CONFIRM_MS) {
-            // The edits stay: what the slot holds now shows beside them, and Apply can be tried again.
-            pending = null;
-            say(true, DataPanel.t("item.kept"));
+        if (p != null) {
+            if (ItemStack.areEqual(stack, p.wanted)) {
+                pending = null;
+                edits.clear();
+                observe(snapshot(stack));
+                say(false, DataPanel.t(p.creative ? "item.applied_creative" : "item.applied"));
+            } else if (Util.getMeasuringTimeMs() - p.at > CONFIRM_MS) {
+                pending = null;
+                say(true, DataPanel.t("item.kept"));
+                observe(snapshot(stack));
+            }
+            return;
         }
+        observe(snapshot(stack));
+    }
+
+    /** Capture item id, count and the full tag, including same-id stacks with different enchantments. */
+    private static @Nullable NbtCompound snapshot(ItemStack stack) {
+        return stack.isEmpty() ? null : stack.writeNbt(new NbtCompound());
+    }
+
+    /** Keep the draft against its original stack until explicitly discarded, even if a slot is emptied. */
+    private void observe(@Nullable NbtCompound now) {
+        if (replaced || Objects.equals(now, nbt)) return;
+        if (edits.dirty()) {
+            replaced = true;
+            say(true, DataPanel.t("item.replaced"));
+        } else {
+            nbt = now == null ? null : now.copy();
+            version++;
+        }
+        view = new Object();
     }
 
     /**
@@ -110,6 +133,8 @@ final class ItemDataSession implements DataPanel.Subject {
     private void retarget(@Nullable Slot to) {
         pending = null;
         slot = to;
+        replaced = false;
+        view = new Object();
         nbt = null;
         edits.clear();
         note = null;
@@ -200,9 +225,10 @@ final class ItemDataSession implements DataPanel.Subject {
 
     @Override public int version() { return version; }
 
-    @Override public @Nullable Object target() { return slot; }
+    @Override public @Nullable Object target() { return slot == null ? null : view; }
 
     @Override public String heading() {
+        if (replaced) return DataPanel.t("item.replaced").getString();
         var s = slot;
         if (s == null) return "-";
         var stack = s.getStack();
@@ -217,6 +243,7 @@ final class ItemDataSession implements DataPanel.Subject {
             String key = lockKey.get();
             return key.isBlank() ? List.of(DataPanel.t("item.no_slot")) : List.of(DataPanel.t("item.no_slot"), DataPanel.t("item.lock_hint", key.replace(",", " + ")));
         }
+        if (replaced) return List.of(DataPanel.t("item.replaced"));
         if (nbt == null) return List.of(DataPanel.t("item.empty"));
         var out = new ArrayList<Text>();
         if (own() < 0) out.add(DataPanel.t("item.container_read_only"));
@@ -230,7 +257,7 @@ final class ItemDataSession implements DataPanel.Subject {
     @Override public DataSchema.Shape shape() { return nbt == null ? DataSchema.Shape.EMPTY : DataSchema.item(shown()); }
 
     /** The player's own slot with an item, in creative or with permission level 2, and no edit waiting. */
-    @Override public boolean editable() { return nbt != null && own() >= 0 && pending == null && (creative() || permitted()); }
+    @Override public boolean editable() { return !replaced && nbt != null && own() >= 0 && pending == null && (creative() || permitted()); }
 
     @Override public boolean touched(String top) { return edits.touched(top); }
 
@@ -290,13 +317,18 @@ final class ItemDataSession implements DataPanel.Subject {
 
     @Override public void discard() {
         edits.clear();
+        replaced = false;
+        if (slot != null) observe(snapshot(slot.getStack()));
         changed();
     }
 
     @Override public boolean canApply() { return editable() && edits.dirty() && !edited().isEmpty(); }
 
     @Override public void apply() {
-        if (!canApply()) return;
+        if (!canApply() || slot == null || screen != MinecraftClient.getInstance().currentScreen) return;
+        // Clicks and queued sends may arrive between ticks. Never write a draft onto a replacement.
+        observe(snapshot(slot.getStack()));
+        if (replaced) return;
         var stack = edited();
         int index = own();
         var client = MinecraftClient.getInstance();

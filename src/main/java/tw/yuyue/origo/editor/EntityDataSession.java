@@ -79,6 +79,7 @@ public final class EntityDataSession implements DataPanel.Subject {
     /** The last tag read for the entity; null when none has come yet. */
     @Nullable NbtCompound nbt;
     boolean permitted, noAnswer;
+    private Object view = new Object();
     Source source = Source.CLIENT;
     private int nextId = ID_FIRST, loadId, settle;
     private long loadAt, nbtAt, retryAt;
@@ -128,6 +129,11 @@ public final class EntityDataSession implements DataPanel.Subject {
         if (allowed != permitted) { permitted = allowed; version++; }
         Source from = allowed ? Source.SERVER : LocalServer.integrated() != null ? Source.LOCAL : Source.CLIENT;
         if (from != source) {
+            // A privileged draft must not survive a source change or resume sending after permission loss.
+            if (edits.dirty() || apply != null) say(true, DataPanel.t("entity.source_changed"));
+            apply = null;
+            edits.clear();
+            view = new Object();
             source = from;
             nbt = null;
             loadId = 0;
@@ -146,10 +152,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         long now = Util.getMeasuringTimeMs();
         if (apply != null) { step(apply, player, now); return; }
         if (loadId != 0 && now - loadAt > TIMEOUT_MS) {
-            loadId = 0;
-            noAnswer = true;
-            retryAt = now + RETRY_MS;
-            version++;
+            unavailable(now);
         }
         // Two ticks on one entity before asking, so sweeping the view over a crowd sends no burst of queries.
         if (loadId == 0 && settle >= 2 && now >= retryAt && (nbt == null || now - nbtAt >= REFRESH_MS)) {
@@ -181,6 +184,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         if (apply != null && to == null) say(true, DataPanel.t("entity.gone"));
         apply = null;
         entity = to;
+        view = new Object();
         nbt = null;
         loadId = 0;
         settle = 0;
@@ -273,6 +277,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         } else if (now - a.askedAt > TIMEOUT_MS) {
             // The edits stay, so Apply can be pressed again once the server answers.
             apply = null;
+            unavailable(now);
             say(true, DataPanel.t("timeout", a.commands.size()));
         }
     }
@@ -280,7 +285,7 @@ public final class EntityDataSession implements DataPanel.Subject {
     /** The read after an apply: the new tag, and the touched keys that did not come out as asked. */
     private void finish(Apply a, @Nullable NbtCompound tag) {
         apply = null;
-        if (tag == null) { say(true, DataPanel.t("timeout", a.commands.size())); return; }
+        if (tag == null) { unavailable(Util.getMeasuringTimeMs()); say(true, DataPanel.t("timeout", a.commands.size())); return; }
         nbt = tag;
         nbtAt = Util.getMeasuringTimeMs();
         var kept = new ArrayList<String>();
@@ -296,10 +301,23 @@ public final class EntityDataSession implements DataPanel.Subject {
         version++;
     }
 
+    /** A missing reply is not a fresh read. Back off and prevent writes until a valid answer arrives. */
+    private void unavailable(long now) {
+        loadId = 0;
+        retryAt = now + RETRY_MS;
+        noAnswer = true;
+        nbt = null;
+        view = new Object();
+        version++;
+    }
+
     private void got(@Nullable NbtCompound tag, long now) {
+        if (tag == null) { unavailable(now); return; }
+        retryAt = 0;
         nbtAt = now;
         noAnswer = false;
         if (!Objects.equals(tag, nbt)) {
+            if (nbt == null) view = new Object();
             nbt = tag;
             version++;
         }
@@ -309,7 +327,7 @@ public final class EntityDataSession implements DataPanel.Subject {
 
     @Override public int version() { return version; }
 
-    @Override public @Nullable Object target() { return entity; }
+    @Override public @Nullable Object target() { return entity == null ? null : view; }
 
     /** "minecraft:pig #123  12.3 64.0 -5.5", with the lock mark and the count of edits. */
     @Override public String heading() {
@@ -330,7 +348,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         if (!permitted) out.add(DataPanel.b("read_only"));
         else if (e instanceof PlayerEntity) out.add(DataPanel.t("entity.player"));
         if (source == Source.CLIENT) out.add(DataPanel.t("entity.client"));
-        if (nbt == null) out.add(noAnswer ? DataPanel.b("no_answer") : source == Source.CLIENT ? DataPanel.t("entity.unwritable") : DataPanel.b("loading"));
+        if (nbt == null) out.add(source == Source.CLIENT ? DataPanel.t("entity.unwritable") : noAnswer ? DataPanel.b("no_answer") : DataPanel.b("loading"));
         return out;
     }
 
@@ -425,6 +443,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         var e = entity;
         var live = nbt;
         if (e == null || live == null) return;
+        loadId = 0; // Ignore pre-write refresh replies.
         apply = new Apply(e, commands, Set.of(), live, true);
         note = null;
         version++;
@@ -507,6 +526,7 @@ public final class EntityDataSession implements DataPanel.Subject {
         var keys = new LinkedHashSet<>(edits.keys());
         var wanted = edits.on(live);
         if (path != null && value != null && put(wanted, path, value)) keys.add((String) path.get(0));
+        loadId = 0; // Ignore pre-write refresh replies.
         apply = new Apply(e, commands, keys, wanted, false);
         note = null;
         version++;
