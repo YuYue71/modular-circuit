@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.nbt.NbtCompound;
@@ -16,7 +17,7 @@ import net.minecraft.nbt.NbtList;
 
 /**
  * Pure logic of the container search (2.0): turns the NBT of a block entity (or of a list of item stacks) into
- * per-item totals, and matches those totals against the player's search text.
+ * per-item totals, and matches those totals against the player's search text (ids, whole item names, or text).
  *
  * Item NBT in 1.20.4: a stack is {id, Count (byte), tag}. Items nested in a stack live in tag.BlockEntityTag.Items
  * (shulker boxes and any block item that kept its block entity data) and tag.Items (bundles); both are counted,
@@ -126,13 +127,23 @@ public final class ContainerContents {
     /**
      * What the player is looking for: comma separated tokens. A token with a namespace ("minecraft:diamond")
      * is an exact item id. A bare token that is an item id once "minecraft:" is added ("diamond",
-     * "iron ingot") also means exactly that item. Anything else, or a token starting with "~", is text: it
-     * matches items whose display name or id contains it, ignoring case.
+     * "iron ingot") also means exactly that item, and so does a token that is an item's whole display name in the
+     * game's language ("鑽石", "Nether Quartz"; every item of that name when several share it). Anything else, or a
+     * token starting with "~", is text: it matches items whose display name or id contains it, ignoring case.
      */
     public record Query(Set<String> ids, List<String> words) {
         public static final Query NONE = new Query(Set.of(), List.of());
 
+        /** Parses without display names: only ids are exact, as before item names were known here. */
         public static Query parse(String text, Predicate<String> knownId) {
+            return parse(text, knownId, name -> Set.of());
+        }
+
+        /**
+         * itemsNamed gives the ids of the items whose display name, trimmed and in lower case (Locale.ROOT), is
+         * exactly the given token, or an empty set. It is asked only for tokens that are not ids.
+         */
+        public static Query parse(String text, Predicate<String> knownId, Function<String, Set<String>> itemsNamed) {
             var ids = new LinkedHashSet<String>();
             var words = new ArrayList<String>();
             for (String raw : text.split(",")) {
@@ -142,8 +153,10 @@ public final class ContainerContents {
                 if (forceText) token = token.substring(1).trim();
                 if (token.isEmpty()) continue;
                 String underscored = token.replace(' ', '_');
-                if (!forceText && token.indexOf(':') >= 0) ids.add(underscored);
-                else if (!forceText && knownId.test("minecraft:" + underscored)) ids.add("minecraft:" + underscored);
+                if (!forceText && token.indexOf(':') >= 0) { ids.add(underscored); continue; }
+                if (!forceText && knownId.test("minecraft:" + underscored)) { ids.add("minecraft:" + underscored); continue; }
+                Set<String> named = forceText ? Set.of() : itemsNamed.apply(token);
+                if (!named.isEmpty()) ids.addAll(named);
                 else words.add(token.replace('_', ' '));
             }
             return ids.isEmpty() && words.isEmpty() ? NONE : new Query(Set.copyOf(ids), List.copyOf(words));

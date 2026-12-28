@@ -18,6 +18,7 @@ import net.minecraft.network.packet.c2s.play.QueryBlockNbtC2SPacket;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
 import net.minecraft.network.packet.s2c.play.OpenScreenS2CPacket;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.screen.CrafterScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
@@ -65,8 +66,13 @@ import tw.yuyue.modularcircuit.analysis.ContainerContents.Query;
  * player, not to the block: one shared entry, read from the integrated server or when the player opens one.
  *
  * Bounded work per tick: a few chunks of block entities are discovered, a few entries re-read or queried, and
- * the result list is rebuilt four times a second. The cache is keyed by position inside one world object, so a
- * dimension change or disconnect empties it; a block change at a position drops or flags its entry.
+ * the result list is rebuilt four times a second. The cache is keyed by position per dimension and lasts the
+ * connection: what was read is kept however far the player walks (up to MAX_ENTRIES per dimension), a
+ * portal trip puts the dimension's entries aside until the player comes back, and only a disconnect or turning the
+ * feature off forgets them. The auto open therefore opens each container once; earlier versions re-opened old data,
+ * barrels whose lid had moved, and everything after a walk away or a portal trip, cycling through whole storage
+ * rooms. A block change at a position drops or flags its entry. Re-reads and queries stay inside the radius, so
+ * remembered far entries never make the server load a chunk.
  * Depends on: ContainerContents (pure NBT logic), OpenQueue (auto open bookkeeping), LocalServer, Act,
  * ContainerNetMixin and ContainerChangeMixin.
  * Client thread only, except the server-thread task of readLocal, which touches no field of this class.
@@ -197,7 +203,11 @@ public final class ContainerSearch {
     private static final Map<Long, Entry> entries = new HashMap<>();
     private static final List<Entry> order = new ArrayList<>();
     private static final Map<Integer, Asked> asked = new HashMap<>();
+    /** The read entries of the other dimensions visited on this connection, put aside by switchWorld. */
+    private static final Map<RegistryKey<World>, List<Entry>> away = new HashMap<>();
+    /** Display names by item id, in the language namesLanguage; emptied when the game language changes. */
     private static final Map<String, String> names = new HashMap<>();
+    private static String namesLanguage = "";
     private static final Pace queryPace = new Pace(), localPace = new Pace(), openPace = new Pace();
     private static final List<Long> chunks = new ArrayList<>();
 
@@ -231,17 +241,54 @@ public final class ContainerSearch {
 
     public static Snapshot snapshot() { return snapshot; }
 
-    /** Forgets everything: feature turned off, dimension change, disconnect. Also closes a silent screen of ours. */
+    /**
+     * The feature paused while it stays switched on: closes a silent screen of ours and drops the queries in
+     * flight, and keeps what was read. The next tick after the pause sorts out a new world object (switchWorld).
+     */
+    public static void pause() {
+        abortOpening(true);
+        asked.clear();
+        watch = null;
+    }
+
+    /** Forgets everything: feature switched off, disconnect. Also closes a silent screen of ours. */
     public static void reset() {
+        forgetWorld();
+        away.clear();
+        names.clear();
+        ender = null;
+    }
+
+    /**
+     * The client moved to another world object on the same connection: another dimension (a disconnect resets
+     * first, and a respawn in the same dimension keeps the object). The read entries of the dimension left are put
+     * aside, and those of the one entered come back if it was visited before. They keep their age, so their markers
+     * show stale until read again; the auto open does not open them again. Work in flight belongs to the old world
+     * and is dropped. The ender chest belongs to the player and stays.
+     */
+    private static void switchWorld(ClientWorld world) {
+        if (seen != null) {
+            var kept = new ArrayList<Entry>();
+            for (var e : entries.values()) if (e.contents != null) kept.add(e);
+            if (kept.isEmpty()) away.remove(seen.getRegistryKey());
+            else away.put(seen.getRegistryKey(), kept);
+        }
+        forgetWorld();
+        seen = world;
+        var back = away.remove(world.getRegistryKey());
+        if (back != null) for (var e : back) entries.put(e.key, e);
+        orderDirty = true;
+    }
+
+    /** Drops what belongs to the current world object: its entries, the work in flight and the shown result. */
+    private static void forgetWorld() {
         abortOpening(true);
         entries.clear();
         order.clear();
         asked.clear();
         chunks.clear();
-        names.clear();
         seen = null;
         busy = false;
-        ender = null;
         lastUse = null;
         watch = null;
         lastQuery = Query.NONE;
@@ -262,12 +309,12 @@ public final class ContainerSearch {
         var player = client.player;
         var world = client.world;
         if (player == null || world == null || client.getNetworkHandler() == null) { reset(); return; }
-        if (seen != world) { reset(); seen = world; }
+        if (seen != world) switchWorld(world);
         long now = System.currentTimeMillis();
         Source mode = mode(client, player, world, now);
         discover(world, player, cfg.radius());
         maintain(world, player, cfg.radius(), now);
-        readShared(world, now);
+        readShared(world, player, cfg.radius(), now);
         switch (mode) {
             case LOCAL -> readLocal(client, world, cfg, now);
             case NBT -> queryNbt(player, cfg, now);
@@ -337,7 +384,12 @@ public final class ContainerSearch {
         return e;
     }
 
-    /** Keeps the distance order fresh, drops entries that left the area or lost their block entity, and caps the size. */
+    /**
+     * Keeps the distance order fresh, caps the size, and drops entries whose block entity is gone or became another
+     * kind. Entries that were read stay however far away they are, so walking back does not open them again; ones
+     * never read are dropped once well outside the radius. An entry in a chunk the client has not loaded is left
+     * alone: the client has no block entities there, which says nothing about the block.
+     */
     private static void maintain(ClientWorld world, ClientPlayerEntity player, int radius, long now) {
         var eye = player.getPos();
         if (orderDirty || now - orderAt >= ORDER_MS) {
@@ -346,35 +398,60 @@ public final class ContainerSearch {
             order.clear();
             order.addAll(entries.values());
             order.sort(Comparator.comparingDouble(e -> Vec3d.ofCenter(e.pos).squaredDistanceTo(eye)));
-            // Data outside the radius is kept a while, so walking back does not start from nothing.
+            while (order.size() > MAX_ENTRIES) entries.remove(order.remove(order.size() - 1).key);
             double keep = (radius + 16.0) * (radius + 16.0);
-            while (order.size() > MAX_ENTRIES || !order.isEmpty() && Vec3d.ofCenter(order.get(order.size() - 1).pos).squaredDistanceTo(eye) > keep)
-                entries.remove(order.remove(order.size() - 1).key);
+            for (var it = order.iterator(); it.hasNext(); ) {
+                var e = it.next();
+                if (e.contents == null && Vec3d.ofCenter(e.pos).squaredDistanceTo(eye) > keep) { entries.remove(e.key); it.remove(); }
+            }
             orderCursor = 0;
         }
         for (int n = 0; n < CHECKS_PER_TICK && !order.isEmpty(); n++) {
             if (orderCursor >= order.size()) orderCursor = 0;
             var e = order.get(orderCursor);
+            if (world.getChunkManager().getWorldChunk(e.pos.getX() >> 4, e.pos.getZ() >> 4) == null) { orderCursor++; continue; }
             var be = world.getBlockEntity(e.pos);
             if (be == null || Kind.of(be) != e.kind) { entries.remove(e.key); order.remove(orderCursor); }
             else orderCursor++;
         }
     }
 
-    /** ClientWorld.updateListeners: a block changed at a position. Another block ends the entry; a state change only flags it. */
+    /** Whether an entry is inside the search radius: only those are re-read, queried or shown. */
+    private static boolean inRadius(Entry e, Vec3d eye, int radius) {
+        return Vec3d.ofCenter(e.pos).squaredDistanceTo(eye) <= (double) radius * radius;
+    }
+
+    /**
+     * ClientWorld.updateListeners: a block changed at a position. Another block ends the entry, and so does a chest
+     * joining or leaving a double chest, since an entry's partner is fixed. A barrel's lid (BarrelBlock.OPEN) is not
+     * a change of its contents: it moves whenever anyone opens the barrel, the auto open's own clicks included, which
+     * made every barrel look changed right after it was read (and, in earlier versions, opened again and again).
+     * Any other state change only flags the entry.
+     */
     public static void blockChanged(BlockPos pos, BlockState old, BlockState now) {
         var e = entries.get(pos.asLong());
         if (e == null) return;
-        if (old.getBlock() != now.getBlock()) { entries.remove(e.key); order.remove(e); }
-        else e.dirty = true;
+        if (old.getBlock() != now.getBlock() || chestType(old) != chestType(now)) { entries.remove(e.key); order.remove(e); }
+        else if (!lidOnly(old, now)) e.dirty = true;
+    }
+
+    private static ChestType chestType(BlockState state) {
+        return state.contains(ChestBlock.CHEST_TYPE) ? state.get(ChestBlock.CHEST_TYPE) : null;
+    }
+
+    /** True when two states of the same block differ in the barrel's OPEN property only. */
+    private static boolean lidOnly(BlockState old, BlockState now) {
+        return old.contains(BarrelBlock.OPEN) && now.contains(BarrelBlock.OPEN)
+                && old.with(BarrelBlock.OPEN, now.get(BarrelBlock.OPEN)) == now;
     }
 
     /** Campfires and decorated pots: vanilla already sent their items, so the client's block entity is read. */
-    private static void readShared(ClientWorld world, long now) {
+    private static void readShared(ClientWorld world, ClientPlayerEntity player, int radius, long now) {
         if (now - clientAt < EVAL_MS) return;
         clientAt = now;
+        var eye = player.getPos();
         for (var e : order) {
-            if (!e.kind.shared) continue;
+            if (!e.kind.shared || !inRadius(e, eye, radius)) continue;
             var be = world.getBlockEntity(e.pos);
             if (be == null) continue;
             var c = ContainerContents.read(be.createNbt());
@@ -390,9 +467,10 @@ public final class ContainerSearch {
         if (!localPace.ready(cfg.intervalMs())) return;
         long refresh = Math.max(500, Math.min(2000, cfg.staleMs() / 2));
         var keys = new ArrayList<Long>();
+        var eye = client.player.getPos();
         for (var e : order) {
             if (keys.size() >= LOCAL_BATCH) break;
-            if (e.kind.shared || e.kind == Kind.ENDER_CHEST) continue;
+            if (e.kind.shared || e.kind == Kind.ENDER_CHEST || !inRadius(e, eye, cfg.radius())) continue;
             if (e.contents == null || e.dirty || now - e.at >= refresh) keys.add(e.key);
         }
         boolean wantEnder = ender == null || now - enderAt >= refresh;
@@ -460,11 +538,15 @@ public final class ContainerSearch {
         int budget = Math.min(queryPace.due(cfg.intervalMs(), QUERY_CAP), MAX_IN_FLIGHT - asked.size());
         if (budget <= 0) return;
         long refresh = Math.max(2000, cfg.staleMs() / 2L);
+        var eye = player.getPos();
         // Containers never read come first, then the oldest data, each group nearest first.
+        // Risk: vanilla answers a query by reading the block entity with chunk loading allowed, so a query for a far
+        // remembered entry could make the server load its chunk; only entries inside the radius are asked for.
         for (int pass = 0; pass < 2 && budget > 0; pass++) {
             for (var e : order) {
                 if (budget <= 0) break;
-                if (e.kind.shared || e.kind == Kind.ENDER_CHEST || e.refusedUntil > now || now - e.queryAt < QUERY_TIMEOUT_MS) continue;
+                if (e.kind.shared || e.kind == Kind.ENDER_CHEST || e.refusedUntil > now || now - e.queryAt < QUERY_TIMEOUT_MS
+                        || !inRadius(e, eye, cfg.radius())) continue;
                 boolean fresh = e.contents != null && !e.dirty && now - e.at < refresh;
                 if (pass == 0 ? e.contents != null : fresh) continue;
                 int id = nextId++;
@@ -598,6 +680,9 @@ public final class ContainerSearch {
      * checks stay vanilla: ServerPlayNetworkHandler.onPlayerInteractBlock wants the block center within 6 blocks.
      * Only blocks that open a screen are clicked; chiseled bookshelves, jukeboxes, campfires and pots change when
      * used and are left alone. Containers whose loot is not generated are skipped, since opening one rolls it.
+     * Each container is opened once: one with any data, old or flagged by a block change, is not opened
+     * again; its marker shows stale until the player opens it, and turning the feature off and on reads everything
+     * anew. Re-opening by age made the auto open cycle through a storage room without end.
      * Up to cfg.openFlight() clicks are outstanding at once (the first is the one-per-round-trip case): the screen
      * of a click that was answered is closed in stepQueue in the tick it was read, and the next click goes out in
      * that same tick, after the pause setting. A click of the player's own within PLAYER_CLICK_MS holds everything.
@@ -621,9 +706,9 @@ public final class ContainerSearch {
         for (var e : order) {
             if (picks.size() >= free) break;
             if (!e.kind.screen || e.refusedUntil > now) continue;
-            if (e.contents != null && !e.dirty && now - e.at < cfg.staleMs()) continue;
-            if (e.contents != null && e.contents.lootPending()) continue;
-            if (e.kind == Kind.ENDER_CHEST && (enderQueued || ender != null && now - enderAt < cfg.staleMs())) continue;
+            // Read once is enough; this also skips loot that was never rolled (its contents are LOOT, not null).
+            if (e.contents != null) continue;
+            if (e.kind == Kind.ENDER_CHEST && (enderQueued || ender != null)) continue;
             // Both halves of a double chest open the same screen, so only one of them is clicked.
             if (queue.has(e.key) || taken.contains(e.key) || e.partner != null && (queue.has(e.partner.asLong()) || taken.contains(e.partner.asLong()))) continue;
             if (eye.squaredDistanceTo(Vec3d.ofCenter(e.pos)) > OPEN_REACH_SQ || !opens(world, e)) continue;
@@ -782,11 +867,19 @@ public final class ContainerSearch {
     }
 
     /**
-     * ClientPlayNetworkHandler.onBlockUpdate, client thread: the server ends every handled interact with a block
-     * update at the clicked position (ServerPlayNetworkHandler.onPlayerInteractBlock). One that ends a click which
-     * never got a screen means the server refused it, which is known at once instead of after the timeout.
+     * ClientPlayNetworkHandler.onBlockUpdate, client thread, before vanilla applies it: the server ends every
+     * handled interact with a block update at the clicked position (ServerPlayNetworkHandler.onPlayerInteractBlock).
+     * One that ends a click which never got a screen means the server refused it, which is known at once instead of
+     * after the timeout. A refusal echoes the block unchanged, so an update that changes the block of a click still
+     * waiting for its screen is another change (a barrel's lid closing late after an earlier open, a furnace
+     * lighting) and is let through; taken for a refusal, it dropped the click and the screen that followed opened in
+     * front of the player, which also stopped the auto open. A refusal whose echo differs waits for the timeout.
      */
-    public static void blockUpdate(BlockPos pos) {
+    public static void blockUpdate(BlockPos pos, BlockState state) {
+        var head = queue.awaiting();
+        var world = MinecraftClient.getInstance().world;
+        if (head != null && head.stage == OpenQueue.Stage.SENT && head.pos == pos.asLong()
+                && world != null && world.getBlockState(pos) != state) return;
         var slot = queue.ended(pos.asLong());
         if (slot == null || slot.stage != OpenQueue.Stage.SENT) return;
         var e = entries.get(slot.item.pos.asLong());
@@ -810,6 +903,8 @@ public final class ContainerSearch {
     private static void evaluate(ClientWorld world, ClientPlayerEntity player, Config cfg, Source mode, long now) {
         evalAt = now;
         if (!cfg.query().equals(lastQuery)) lastQuery = cfg.query();
+        String language = MinecraftClient.getInstance().getLanguageManager().getLanguage();
+        if (!language.equals(namesLanguage)) { names.clear(); namesLanguage = language; }
         var eye = player.getPos();
         double r2 = (double) cfg.radius() * cfg.radius();
         var matches = new ArrayList<Result>();

@@ -1,3 +1,9 @@
+# Unreleased
+
+- Container search is now called Rummage (翻箱倒櫃 in Traditional Chinese, 翻箱倒柜 in Simplified Chinese). Its settings and keys stay as they are.
+- Rummage takes item names: an item's whole name in the game's language (Nether Quartz, 鑽石) means exactly that item, the way an id does, so Nether Quartz no longer also finds Nether Quartz Ore and 鑽石 no longer also finds 鑽石劍 (Diamond Sword); start with ~ to find every item whose name contains the text. Ids still work.
+- Fix Rummage's auto open opening the same containers again and again: it now opens each container once. Barrels were opened over and over because their lid counted as a change, data older than the stale time was opened again, and walking away or visiting another dimension forgot everything. What was read is now remembered for the whole connection (it turns amber once it may be out of date; open the container yourself to update it, or turn the feature off and on to read everything again).
+
 # 2.3.0
 
 - Add No slowdown (Movement tab): walk through cobwebs, sweet berry bushes and powder snow at full speed, and ignore the slowing of soul sand and honey blocks, the bounce of slime blocks and the slide down honey walls, each with its own switch. A vanilla server accepts walking and sprinting speed through cobwebs; anything faster is pulled back.

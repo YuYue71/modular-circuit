@@ -1,12 +1,17 @@
 package tw.yuyue.modularcircuit.visual;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.resource.language.I18n;
+import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Box;
@@ -19,12 +24,15 @@ import tw.yuyue.modularcircuit.play.ContainerSearch.State;
 import static tw.yuyue.modularcircuit.api.Setting.*;
 
 /**
- * "Container search" feature (2.0): settings, markers and the HUD list. The data, the sources and the rules of
- * what a vanilla server allows live in play.ContainerSearch; this class only turns its snapshot into outlines
- * with a count label (visible through blocks like the other overlays) and a short list of the nearest matches.
+ * "Rummage" feature (2.0, id container_search; named Container search up to 2.3.0): settings, markers and the HUD
+ * list. The search text takes item ids or whole item names in the game's language (see ContainerContents.Query).
+ * The data, the sources and the rules of what a vanilla server allows live in play.ContainerSearch; this class
+ * turns the search text into a query and the engine's snapshot into outlines with a count label (visible through
+ * blocks like the other overlays) and a short list of the nearest matches.
  * Marker looks: green full frame for fresh data, an amber and slightly larger frame for stale data, a small grey
  * cube for containers whose contents are unknown (optional).
- * Depends on: play.ContainerSearch, Painter, FrameStyle, OverlayStyle, Act (messages). Client and render thread only.
+ * Depends on: play.ContainerSearch, ContainerContents.Query, Registries.ITEM (ids and names), Painter, FrameStyle,
+ * OverlayStyle, Act (messages). Client and render thread only.
  */
 public final class ContainerSearchView implements ToggleFeature, WorldRenderer, HudRenderer {
     private static final int FRESH = 0x7CFF6B, STALE = 0xFFB347, UNKNOWN = 0x9AA5B1;
@@ -61,10 +69,15 @@ public final class ContainerSearchView implements ToggleFeature, WorldRenderer, 
         }
     };
 
-    private String parsedText = null;
+    /** The search text and game language the query was parsed with; names resolve in the language. */
+    private String parsedText = null, parsedLanguage = null;
     private Query query = Query.NONE;
 
-    ContainerSearchView() {
+    /** Tells a switch-off by the player from a pause (another world object, the master switch, a locked tier). */
+    private final FeatureRegistrar registrar;
+
+    ContainerSearchView(FeatureRegistrar registrar) {
+        this.registrar = registrar;
         var list = new ArrayList<Setting<?>>(List.of(target, radius, autoOpen, openPause, openFlight, interval, stale, limit, unknown, hud, hudCount,
                 opacity, xray, background));
         list.addAll(style.settings());
@@ -74,7 +87,7 @@ public final class ContainerSearchView implements ToggleFeature, WorldRenderer, 
     /** Registers the feature and its quick key, and the engine's client events. */
     public static void register(FeatureRegistrar registrar) {
         ContainerSearch.install();
-        var view = new ContainerSearchView();
+        var view = new ContainerSearchView(registrar);
         registrar.register(view);
         registrar.register(view.pick);
     }
@@ -92,19 +105,50 @@ public final class ContainerSearchView implements ToggleFeature, WorldRenderer, 
         if (target.get().isBlank()) Act.tell("mc.ui.container_search_no_target");
     }
 
-    public void onDisable() { ContainerSearch.reset(); }
+    /**
+     * Switched off by the player: everything read is forgotten, so switching on again reads anew. Paused while it
+     * stays switched on (FeatureManager.leaveWorld runs on every new world object, a portal trip included, and the
+     * master switch and the tier locks pause too): only the work in flight stops and the memory stays.
+     */
+    public void onDisable() {
+        if (registrar.enabled(this)) ContainerSearch.pause();
+        else ContainerSearch.reset();
+    }
 
     public void tick() {
         String text = target.get();
-        if (!text.equals(parsedText)) {
+        String language = MinecraftClient.getInstance().getLanguageManager().getLanguage();
+        if (!text.equals(parsedText) || !language.equals(parsedLanguage)) {
             parsedText = text;
+            parsedLanguage = language;
+            // Built on the first token that needs it, at most once per parse.
+            var named = new Object() { Map<String, Set<String>> map; };
             query = Query.parse(text, id -> {
                 var ident = Identifier.tryParse(id);
                 return ident != null && Registries.ITEM.containsId(ident);
+            }, name -> {
+                if (named.map == null) named.map = itemNames();
+                return named.map.getOrDefault(name, Set.of());
             });
         }
         ContainerSearch.tick(new ContainerSearch.Config(radius.get(), interval.get(), stale.get(), limit.get(),
                 autoOpen.get(), openPause.get(), openFlight.get(), unknown.get(), query));
+    }
+
+    /**
+     * Every item's display name in the current game language (trimmed, lower case) to the ids that carry it, so a
+     * whole name in the search text means exactly those items. Built only when a parse meets a token that is not an
+     * id: about 1300 items, a translation lookup each. Names that depend on the stack (potions, heads) use the
+     * item's plain name.
+     */
+    private static Map<String, Set<String>> itemNames() {
+        var out = new HashMap<String, Set<String>>();
+        for (var item : Registries.ITEM) {
+            if (item == Items.AIR) continue;
+            String name = item.getName().getString().trim().toLowerCase(Locale.ROOT);
+            if (!name.isEmpty()) out.computeIfAbsent(name, k -> new LinkedHashSet<>()).add(Registries.ITEM.getId(item).toString());
+        }
+        return out;
     }
 
     public void renderWorld(WorldRenderContext ctx) {

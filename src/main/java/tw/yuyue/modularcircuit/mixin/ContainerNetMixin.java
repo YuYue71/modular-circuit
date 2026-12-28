@@ -45,9 +45,12 @@ abstract class ContainerNetMixin {
         if (MinecraftClient.getInstance().isOnThread() && ContainerSearch.closed(packet.getSyncId())) ci.cancel();
     }
 
-    /** The block update that ends every handled interact: tells which click was answered and which was refused. */
+    /**
+     * The block update that ends every handled interact: tells which click was answered and which was refused.
+     * At HEAD, so the client still holds the state from before the packet, which tells a change from an echo.
+     */
     @Inject(method = "onBlockUpdate", at = @At("HEAD"))
     private void modularCircuit$ended(BlockUpdateS2CPacket packet, CallbackInfo ci) {
-        if (MinecraftClient.getInstance().isOnThread()) ContainerSearch.blockUpdate(packet.getPos());
+        if (MinecraftClient.getInstance().isOnThread()) ContainerSearch.blockUpdate(packet.getPos(), packet.getState());
     }
 }
