@@ -2,6 +2,7 @@ package tw.yuyue.modularcircuit.gui;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -16,18 +17,24 @@ import static tw.yuyue.modularcircuit.api.Setting.*;
  * Two features share one ClickGuiPanels (user decisions: one key shows every panel, one switch keeps them all on):
  * - quick_panel (toggle): shows the panels as a HUD element while on; play goes on as usual. Its settings hold the
  *   width, the opacity and the panel names (blank: "Quick panel N").
- * - quick_panel_cursor (child, hold or toggle): while held, ClickGuiScreen frees the mouse over the same panels
- *   and passes the movement keys through; releasing it gives the camera back. It also shows hidden panels, so
- *   this key alone gives "hold to show the panels and the cursor".
+ * - quick_panel_cursor (child, hold or toggle), shown as Cursor mode: the one cursor key of the mod (user decision:
+ *   no key per feature). While held, ClickGuiScreen frees the mouse over the same panels and over every shown
+ *   CursorLayer other features added (the block data editor's panel), and passes the movement keys through;
+ *   releasing it gives the camera back. It also shows hidden panels, so this key alone gives "hold to show the
+ *   panels and the cursor". The id stays from when it served the quick panels alone, so saved keys carry over.
  * Neither has a default key (user decision, 2.2): common free keys clash with popular mods. Both live in the usual
  * key settings, with the usual conflict checks.
- * Depends on: FeatureManager, ClickGuiPanels, ClickGuiScreen. Registered by ModularCircuit before the config loads.
+ * Depends on: FeatureManager, ClickGuiPanels, ClickGuiScreen, CursorLayer. Registered by ModularCircuit before the
+ * config loads, after Features (whose layers are then already added).
  */
 public final class ClickGui {
     private ClickGui() {}
 
     /** The registered panel feature, for the names shown in the settings screen's pin menu. */
     private static QuickPanel instance;
+    private static Cursor cursor;
+    /** Cursor layers in the order added; the screen copies the list when it opens. */
+    private static final List<CursorLayer> LAYERS = new ArrayList<>();
 
     public static void register(FeatureManager manager) {
         // Brightness, accent and rainbow are read by the theme from here on (FeatureManager.uiSettings).
@@ -35,8 +42,21 @@ public final class ClickGui {
         var quick = new QuickPanel(manager);
         instance = quick;
         manager.register(quick);
-        manager.register(new Cursor(quick.panels));
+        cursor = new Cursor(quick.panels);
+        manager.register(cursor);
     }
+
+    /**
+     * Adds a panel that the cursor key also brings up. Called once per feature at registration; a registrar that
+     * only lists features (tests) adds a layer no screen ever opens, which does no harm.
+     */
+    public static void addLayer(CursorLayer layer) { LAYERS.add(layer); }
+
+    /** The cursor key's feature, for hints that name its key; null before ClickGui registered. */
+    public static @Nullable Feature cursor() { return cursor; }
+
+    /** Whether the cursor screen is open, so a layer's own HUD copy is not drawn under it as well. */
+    public static boolean cursorOpen() { return MinecraftClient.getInstance().currentScreen instanceof ClickGuiScreen; }
 
     /** A panel's name for menus: the player's name for it, or "Quick panel N". */
     public static String panelTitle(int index) {
@@ -86,7 +106,7 @@ public final class ClickGui {
         public String defaultKey() { return ""; }
         public boolean requiresWorld() { return true; }
         public List<String> triggerModes() { return List.of("hold", "toggle"); }
-        public Screen createScreen(Screen parent) { return new ClickGuiScreen(panel); }
+        public Screen createScreen(Screen parent) { return new ClickGuiScreen(panel, List.copyOf(LAYERS)); }
 
         /** Opens only over the game: not over another screen, and not without a player. */
         @Override public void execute() {

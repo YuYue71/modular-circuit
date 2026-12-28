@@ -43,5 +43,6 @@ final class Features {
         tw.yuyue.modularcircuit.play.Freecam.register(registrar);
         tw.yuyue.modularcircuit.play.ClientTimer.register(registrar);
         tw.yuyue.modularcircuit.visual.ContainerSearchView.register(registrar);
+        tw.yuyue.modularcircuit.editor.BlockDataEditor.register(registrar);
     }
 }

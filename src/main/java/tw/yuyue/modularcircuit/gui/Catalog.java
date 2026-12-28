@@ -25,7 +25,8 @@ public final class Catalog {
                 List.of("visual_mode", "signal", "power", "qc", "comparator", "delay"),
                 List.of("event_notify", "event_view", "scope"),
                 List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator", "pearl_calculator",
-                        "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map")));
+                        "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map"),
+                List.of("block_data_editor")));
         ORDER.put("display", List.of(
                 List.of("overlay_style", "overlay_legend", "overlay_solo"),
                 List.of("block_highlight", "selective_render", "compass", "marker", "marker_place"),

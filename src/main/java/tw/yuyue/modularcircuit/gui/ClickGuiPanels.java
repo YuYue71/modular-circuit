@@ -60,6 +60,12 @@ final class ClickGuiPanels {
 
     ClickGuiPanel panel(int index) { return panels[index]; }
 
+    /** Whether any panel holds a pinned feature (with none, layout still shows the first one, empty). */
+    boolean anyUsed() {
+        for (ClickGuiPanel p : panels) if (p.used()) return true;
+        return false;
+    }
+
     /** Lays every panel out and picks the ones drawn; a rebuilt panel ends a gesture on its old items. */
     void layout(int sw, int sh) {
         shown.clear();

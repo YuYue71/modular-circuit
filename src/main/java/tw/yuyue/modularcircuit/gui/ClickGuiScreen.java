@@ -1,102 +1,129 @@
 package tw.yuyue.modularcircuit.gui;
 
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import java.util.List;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.option.StickyKeyBinding;
-import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * The quick panels with a free mouse (2.2 ClickGUI): open while the cursor key is held (ModularCircuit's tool screen
- * handling closes it on release, or on the next press in toggle mode). It draws nothing but the panel, never
- * pauses a singleplayer game, and keeps the player moving: every tick the movement keys (forward, back, left, right,
- * jump, sneak, sprint) take the state of their physical keys, which vanilla stops reading while any screen is open.
- * The camera stays still because the mouse is the cursor. Attack and use are mouse buttons and stay with the panel.
- *
- * Risk: sneak and sprint in toggle mode are StickyKeyBinding, where setPressed(true) flips the toggle and
- * setPressed(false) does nothing; they get one press on each physical press edge instead of the held state, which
- * is what vanilla does with a key event. Keys bound to a mouse button are not passed through.
- * Depends on: ClickGuiPanels, Fabric's KeyBindingHelper. Used by: ClickGui.Cursor.
+ * Cursor mode: the quick panels and the other features' cursor layers (the block data editor's panel) with a free
+ * mouse, open while the one cursor key is held (ModularCircuit's tool screen handling closes it on release, or on
+ * the next press in toggle mode; a field with the keyboard keeps it open, see TypingScreen). It draws nothing but
+ * the panels, never pauses a singleplayer game, and keeps the player moving through MovementPass (the camera stays
+ * still because the mouse is the cursor; attack and use are mouse buttons and stay with the panels), except while a
+ * field has the keyboard, so the letters typed do not walk.
+ * Layers are drawn first and the quick panels on top; the pointer goes to the topmost that takes it. With nothing
+ * pinned the quick panels stay away while a layer is shown, so the empty panel's pin hint is not in the way.
+ * Depends on: ClickGuiPanels, CursorLayer, MovementPass. Used by: ClickGui.Cursor.
  */
-final class ClickGuiScreen extends Screen {
+final class ClickGuiScreen extends Screen implements TypingScreen {
     private final ClickGuiPanels panel;
-    private KeyBinding[] keys;
-    private boolean[] wasDown;
+    private final List<CursorLayer> layers;
+    private final MovementPass movement = new MovementPass();
+    /** Where the last press went, so its drag and release follow it: a layer, or null for the quick panels. */
+    private @Nullable CursorLayer pressed;
 
-    ClickGuiScreen(ClickGuiPanels panel) {
-        super(Text.translatable("mc.feature.quick_panel.name"));
+    ClickGuiScreen(ClickGuiPanels panel, List<CursorLayer> layers) {
+        super(Text.translatable("mc.feature.quick_panel_cursor.name"));
         this.panel = panel;
+        this.layers = layers;
     }
 
     @Override protected void init() {
         panel.closeScreen = this::close;
-        if (keys != null) return; // a resize keeps the edge state
-        var o = client.options;
-        keys = new KeyBinding[]{o.forwardKey, o.backKey, o.leftKey, o.rightKey, o.jumpKey, o.sneakKey, o.sprintKey};
-        wasDown = new boolean[keys.length];
-        // Keys already down when the panel opened count as held, so a toggle key is not flipped by opening.
-        for (int i = 0; i < keys.length; i++) wasDown[i] = physical(keys[i]);
-        passMovement();
+        movement.start(client);
+        for (var l : layers) l.opened();
+    }
+
+    @Override public boolean typing() {
+        for (var l : layers) if (l.shown() && l.typing()) return true;
+        return false;
+    }
+
+    /** Whether the quick panels take part: when something is pinned, or when no layer is shown either. */
+    private boolean quick() {
+        if (panel.anyUsed()) return true;
+        for (var l : layers) if (l.shown()) return false;
+        return true;
     }
 
     @Override public boolean shouldPause() { return false; }
 
-    /** No darkening and no blur: the game stays visible and playable behind the panel. */
+    /** No darkening and no blur: the game stays visible and playable behind the panels. */
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {}
 
     @Override public void render(DrawContext ctx, int mx, int my, float delta) {
+        for (var l : layers) {
+            if (!l.shown()) continue;
+            l.layout(width, height);
+            l.render(ctx, mx, my);
+        }
+        if (!quick()) return;
         panel.layout(width, height);
         panel.render(ctx, mx, my, true);
     }
 
     @Override public void tick() {
-        passMovement();
+        movement.tick(client, typing());
         // Alt-Tab mid-drag: the release never arrives, so the gesture (and a held slider) ends here.
         if (!client.isWindowFocused()) panel.cancel();
     }
 
-    /** Copies the physical state of the movement keys into their bindings (see the class note for toggles). */
-    private void passMovement() {
-        var o = client.options;
-        for (int i = 0; i < keys.length; i++) {
-            boolean down = physical(keys[i]);
-            boolean toggles = keys[i] instanceof StickyKeyBinding
-                    && (keys[i] == o.sneakKey ? o.getSneakToggled().getValue() : keys[i] == o.sprintKey && o.getSprintToggled().getValue());
-            if (toggles) { if (down && !wasDown[i]) keys[i].setPressed(true); }
-            else keys[i].setPressed(down);
-            wasDown[i] = down;
-        }
-    }
-
-    private boolean physical(KeyBinding key) {
-        var bound = KeyBindingHelper.getBoundKeyOf(key);
-        return bound.getCategory() == InputUtil.Type.KEYSYM && bound.getCode() != InputUtil.UNKNOWN_KEY.getCode()
-                && InputUtil.isKeyPressed(client.getWindow().getHandle(), bound.getCode());
-    }
-
     @Override public boolean mouseClicked(double mx, double my, int button) {
-        return panel.press(mx, my, button) || super.mouseClicked(mx, my, button);
+        pressed = null;
+        if (quick() && panel.press(mx, my, button)) {
+            for (var l : layers) if (l.shown()) l.pressedElsewhere();
+            return true;
+        }
+        CursorLayer took = null;
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            var l = layers.get(i);
+            if (l.shown() && l.press(mx, my, button)) { took = l; break; }
+        }
+        if (took == null) return super.mouseClicked(mx, my, button);
+        for (var l : layers) if (l != took && l.shown()) l.pressedElsewhere();
+        pressed = took;
+        return true;
     }
 
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        panel.drag(mx, my, button, width, height);
+        if (pressed != null) pressed.drag(mx, my, button);
+        else panel.drag(mx, my, button, width, height);
         return true;
     }
 
     @Override public boolean mouseReleased(double mx, double my, int button) {
-        panel.release(mx, my, button);
+        if (pressed != null) pressed.release(mx, my, button);
+        else panel.release(mx, my, button);
+        pressed = null;
         return true;
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        return panel.scroll(mx, my, vertical, hasShiftDown());
+        if (quick() && panel.scroll(mx, my, vertical, hasShiftDown())) return true;
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            var l = layers.get(i);
+            if (l.shown() && l.scroll(mx, my, vertical, hasShiftDown())) return true;
+        }
+        return false;
+    }
+
+    /** Keys go to a layer's field first; Escape, unless a field takes it, closes the screen as usual. */
+    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        for (var l : layers) if (l.shown() && l.keyPressed(keyCode, scanCode, modifiers)) return true;
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override public boolean charTyped(char chr, int modifiers) {
+        for (var l : layers) if (l.shown() && l.charTyped(chr, modifiers)) return true;
+        return super.charTyped(chr, modifiers);
     }
 
     @Override public void removed() {
         panel.closed();
         panel.closeScreen = () -> {};
+        for (var l : layers) l.closed();
     }
 
     @Override public void close() {

@@ -73,6 +73,26 @@ public final class ContainerCalculator implements ScreenProvider {
         return MathHelper.lerpPositive(units/(64f*slots),0,15);
     }
 
+    /**
+     * For the block data editor's signal helper: the fewest items of one kind (stacking to maxCount: 64, 16 or 1)
+     * that make a comparator read `target` from a container whose inventory has `slots` slots, when they may fill
+     * at most `room` of them (one half of a double chest fills 27 of its 54). 0 for target 0; -1 when the room
+     * cannot reach the target. Uses signal(), the same float sum as ScreenHandler.calculateComparatorOutput.
+     */
+    public static int itemsFor(int slots, int target, int maxCount, int room) {
+        if (target <= 0) return 0;
+        int weight = 64 / Math.max(1, maxCount);
+        for (int n = 1; n <= room * maxCount; n++) {
+            int level = signal(slots, n * weight);
+            if (level == target) return n;
+            if (level > target) return -1;
+        }
+        return -1;
+    }
+
+    /** The comparator level of `units` 64ths of a slot in a container of `slots` slots, for the editor's preview. */
+    public static int levelOf(int slots, int units) { return slots <= 0 ? 0 : signal(slots, units); }
+
     record Result(int used, int power, int min, int max) {}
     static Result calculate(int slots, int[] counts, int index, int target) {
         int used=0, fixed=0, units=0;

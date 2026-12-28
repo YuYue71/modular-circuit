@@ -152,8 +152,14 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
         }
         if (tool != null) {
             boolean down = toolKey != null && Shortcut.down(toolKey);
-            if (!manager.master() || !client.isWindowFocused() && holdTool) tool.close();
-            else if (toolKey != null && (holdTool ? !down : down && !wasDown)) {
+            // A field of a typing tool screen keeps the keyboard: the key's letter goes into it, and in hold mode
+            // the screen stays open after the release until the field lets go.
+            boolean typing = tool instanceof tw.yuyue.modularcircuit.gui.TypingScreen t && t.typing();
+            // Hold mode, key let go while typing: the screen stays, and from then on the next press closes it, as
+            // in toggle mode, so a value can be typed and applied without holding the key down.
+            if (holdTool && typing && toolKey != null && !down) holdTool = false;
+            if (!manager.master() || !client.isWindowFocused() && holdTool && !typing) tool.close();
+            else if (toolKey != null && !typing && (holdTool ? !down : down && !wasDown)) {
                 if (tool instanceof CommandWheelScreen wheel) wheel.accept();
                 else tool.close();
             }
@@ -190,7 +196,8 @@ public final class ModularCircuit implements ClientModInitializer, IKeybindProvi
             var shortcut = KeybindMulti.fromStorageString(manager.masterKey(), KeybindSettings.GUI);
             shortcut.setCallback((action, ignored) -> {
                 if (tool == null || MinecraftClient.getInstance().currentScreen != tool
-                        || tool.getFocused() instanceof TextFieldWidget) return false;
+                        || tool.getFocused() instanceof TextFieldWidget
+                        || tool instanceof tw.yuyue.modularcircuit.gui.TypingScreen t && t.typing()) return false;
                 master.run();
                 return true;
             });
