@@ -43,8 +43,8 @@ public final class OrigoScreen extends Screen implements Themed {
     private static final int PAD = 6;
     private SettingRows settingRows;
     private String revealId;
-    /** Whether the cheat tab was hidden at the last layout. */
-    private boolean cheatsHidden;
+    /** FeatureManager.gates at the last layout: a change of what add-ons withhold lays the screen out again. */
+    private int gates;
 
     /** Open Details over the game. Resolve the pin only after init has indexed the current registry. */
     static Screen reveal(FeatureManager manager, Feature f) {
@@ -116,12 +116,12 @@ public final class OrigoScreen extends Screen implements Themed {
         bindings.clear();
         bindings.add(new Binding(null, t("menuKey"), manager::menuKey, FeatureManager.DEFAULT_MENU, manager::setMenuKey));
         bindings.add(new Binding(null, t("masterKey"), manager::masterKey, FeatureManager.DEFAULT_MASTER, manager::setMasterKey));
-        // A feature the cheat restriction withholds has no binding here: not listed, not named in a conflict.
+        // A withheld feature has no binding here: not listed, not named in a conflict.
         for (Feature f : manager.features())
             if (!manager.withheld(f)) bindings.add(new Binding(f, name(f), () -> manager.key(f), f.defaultKey(), v -> manager.setKey(f, v)));
         if (revealId != null) page = SettingRows.revealTab(revealId, byId, OPEN, page);
         if (!pages().contains(page)) page = Catalog.CATEGORIES.get(0);
-        cheatsHidden = manager.cheatsHidden();
+        gates = manager.gates();
 
         // A narrow centered panel reads cleaner than one stretched across a wide window.
         pw = Math.min(width - 16, 420);
@@ -226,11 +226,12 @@ public final class OrigoScreen extends Screen implements Themed {
         return out;
     }
 
-    /** Feature tabs shown: all but the cheat tab while the cheat restriction hides it. */
+    /** Feature tabs shown: the built-in ones, and an add-on tab while at least one of its features is not withheld. */
     private List<String> tabs() {
-        if (!manager.cheatsHidden()) return Catalog.CATEGORIES;
-        var out = new ArrayList<>(Catalog.CATEGORIES);
-        out.remove(Catalog.CHEAT);
+        var out = new ArrayList<String>();
+        for (String tab : Catalog.CATEGORIES)
+            if (Catalog.builtIn(tab) || manager.features().stream()
+                    .anyMatch(f -> !manager.withheld(f) && tab.equals(Catalog.category(f, byId)))) out.add(tab);
         return out;
     }
 
@@ -316,7 +317,7 @@ public final class OrigoScreen extends Screen implements Themed {
         boolean searching = !query.isBlank();
         if (!searching && page.equals("keys")) keysPage();
         else {
-            // A search covers the tabs shown; every feature falls in one of them (Catalog), so a hidden cheat tab
+            // A search covers the tabs shown; every feature falls in one of them (Catalog), so a hidden add-on tab
             // stays hidden.
             for (String category : searching ? tabs() : List.of(page)) listCategory(category, searching);
             if (!searching && page.equals("general") || searching && matches(interfaceWords()))
@@ -827,8 +828,8 @@ public final class OrigoScreen extends Screen implements Themed {
     // ======================================================================================================
 
     @Override public void tick() {
-        // Permission level 2 granted or taken, or the restriction command, while the screen is open: lay out again.
-        if (cheatsHidden != manager.cheatsHidden()) {
+        // An add-on withheld features or let them go while the screen is open: lay out again.
+        if (gates != manager.gates()) {
             SCROLL.put(page, target);
             clearAndInit();
             return;

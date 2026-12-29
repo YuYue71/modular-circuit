@@ -1,0 +1,41 @@
+// OrigoBlack: the optional add-on mod built from this repository next to Origo. It compiles against Origo's own
+// classes (Loom's namedElements of the root project) and ships as its own JAR that requires the same Origo version.
+apply plugin: 'fabric-loom'
+
+version = rootProject.version
+group = rootProject.group
+base { archivesName = 'origoblack' }
+
+repositories {
+    mavenCentral()
+    maven {
+        url = "https://api.modrinth.com/maven"
+        content { includeGroup "maven.modrinth" }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation "maven.modrinth:malilib:YYfmFXPZ"
+    implementation project(path: ':', configuration: 'namedElements')
+}
+
+// No run configurations of its own: the add-on is tried with Origo's JAR next to it.
+loom { runConfigs.configureEach { ideConfigGenerated = false } }
+
+jar { from(rootProject.file("LICENSE")) }
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+java { withSourcesJar(); sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

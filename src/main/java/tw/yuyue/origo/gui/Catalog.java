@@ -6,7 +6,8 @@ import tw.yuyue.origo.api.Feature;
 /**
  * Presentation map for the settings screen: a few broad tabs, each a flat list.
  * The tabs follow a classification the user drew up with the players of the private servers the mod serves
- * (user decision): visual information, assist features, vanilla fixes, tools, general, and cheats. Related features
+ * (user decision): visual information, assist features, vanilla fixes, tools and general. An add-on mod appends tabs of
+ * its own after these (addTab, through OrigoHost.tab). Related features
  * stay adjacent through ORDER, separated only by a small gap, with no nested folding. Ids, saved settings and hotkeys
  * stay on the features, so moving a feature between tabs changes nothing a player saved; this only decides where a
  * feature is shown. A feature missing here falls back to its own category(), so third-party features still appear.
@@ -15,8 +16,29 @@ import tw.yuyue.origo.api.Feature;
 public final class Catalog {
     private Catalog() {}
 
-    /** Tab order. */
-    public static final List<String> CATEGORIES = List.of("visual", "assist", "fixes", "tools", "general", "cheat");
+    /** The built-in tabs, always shown. */
+    private static final List<String> BUILT_IN = List.of("visual", "assist", "fixes", "tools", "general");
+
+    /**
+     * Tab order: the built-in tabs, then each add-on tab in the order addTab got them. Changed only at start, while
+     * add-ons register (client thread, before any screen opens); read-only views elsewhere.
+     */
+    private static final List<String> TABS = new ArrayList<>(BUILT_IN);
+    public static final List<String> CATEGORIES = Collections.unmodifiableList(TABS);
+
+    /** Whether a tab is one of the built-in ones, which show even when empty; an add-on tab shows only with features. */
+    public static boolean builtIn(String tab) { return BUILT_IN.contains(tab); }
+
+    /**
+     * Adds an add-on tab after the existing ones, with its display order (runs of feature ids, as ORDER). Its title is
+     * the translation mc.category.<id>, which the add-on ships. An id already taken changes nothing.
+     */
+    public static void addTab(String id, List<List<String>> order) {
+        if (TABS.contains(id)) return;
+        TABS.add(id);
+        ORDER.put(id, order);
+        place(id, order);
+    }
 
     /**
      * Display order per tab; each inner list is a run of related features drawn without a gap. Children (parentId)
@@ -42,7 +64,7 @@ public final class Catalog {
                 List.of("no_interact", "dry_riptide", "block_sync"),
                 List.of("boss_stack", "name_protect", "sound_filter", "no_render", "fullbright", "portals", "note_keep_pitch")));
         ORDER.put("tools", List.of(
-                List.of("scope", "event_notify", "event_view"),
+                List.of("scope", "event_notify", "event_view", "sequence_replay"),
                 List.of("priority_calculator", "general_calculator", "timing_calculator", "container_calculator", "pearl_calculator",
                         "signal_encoder", "comparator_chain", "logic_tools", "truth_table", "karnaugh_map")));
         ORDER.put("general", List.of(
@@ -51,25 +73,21 @@ public final class Catalog {
                 List.of("auto_reconnect", "anti_afk"),
                 List.of("tick_monitor", "connection_diag", "perf_monitor"),
                 List.of("overlay_style")));
-        ORDER.put("cheat", List.of(
-                List.of("client_timer", "sequence_replay", "auto_log"),
-                List.of("hitboxes", "kill_aura", "criticals", "bow_aimbot", "crystal_aura", "bed_aura", "anchor_aura"),
-                List.of("flight", "elytra_cruise", "trident_boost", "no_fall", "velocity", "speed", "high_jump", "spider", "step",
-                        "water_walk", "no_slow", "fluid_free", "blink"),
-                List.of("scaffold", "fast_use", "reach", "ghost_hand", "speed_mine"),
-                List.of("anti_hunger", "potion_saver")));
     }
 
     private static final Map<String, String> CATEGORY = new HashMap<>();
     /** Position in the tab and the run it belongs to, for sorting and gaps. */
     private static final Map<String, int[]> POSITION = new HashMap<>();
     static {
-        for (var tab : ORDER.entrySet()) {
-            int index = 0, run = 0;
-            for (var ids : tab.getValue()) {
-                for (String id : ids) { CATEGORY.put(id, tab.getKey()); POSITION.put(id, new int[] {index++, run}); }
-                run++;
-            }
+        for (var tab : ORDER.entrySet()) place(tab.getKey(), tab.getValue());
+    }
+
+    /** Records the tab, position and run of every feature listed in one tab's order. */
+    private static void place(String tab, List<List<String>> order) {
+        int index = 0, run = 0;
+        for (var ids : order) {
+            for (String id : ids) { CATEGORY.put(id, tab); POSITION.put(id, new int[] {index++, run}); }
+            run++;
         }
     }
 
@@ -80,9 +98,9 @@ public final class Catalog {
         String known = CATEGORY.get(f.id());
         if (known != null) return known;
         // Fallback for features not in ORDER (third-party): category first, then subcategory. Combat and movement
-        // features go with the cheats, which is where a player looks for them.
+        // features go with the assist features; an add-on that wants a tab of its own lists them through addTab.
         String sub = switch (f.subcategory()) {
-            case "combat", "movement" -> "cheat";
+            case "combat", "movement" -> "assist";
             case "display" -> "visual";
             case "building", "inventory", "player" -> "assist";
             default -> "";
@@ -95,15 +113,6 @@ public final class Catalog {
             default -> sub.isEmpty() ? "general" : sub;
         };
     }
-
-    /** The tab the cheat restriction hides. */
-    public static final String CHEAT = "cheat";
-
-    /**
-     * Whether a feature sits in the cheat tab, children with their parent: the one source of what the cheat
-     * restriction holds back (Origo hands it to FeatureManager).
-     */
-    public static boolean cheat(Feature f, Map<String, Feature> byId) { return CHEAT.equals(category(f, byId)); }
 
     /** Sort key inside a tab; unknown features go last in registration order. */
     public static int order(Feature f) { int[] p = POSITION.get(f.id()); return p == null ? Integer.MAX_VALUE : p[0]; }

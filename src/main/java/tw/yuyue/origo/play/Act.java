@@ -18,7 +18,7 @@ import net.minecraft.world.World;
  * placement against a neighbor face or in the air (checked the way a vanilla server checks a block click), reach
  * checks and item lists. Since 2.0 nothing asks the server for permission.
  * Every method runs on the client thread and returns quietly when there is no player.
- * Depends on: nothing beyond Minecraft. Used by: Ground, Building, SiteWork, Routine, Combat.
+ * Depends on: nothing beyond Minecraft. Used by: Ground, Building, Mining, SiteWork, Routine, and add-ons.
  */
 public final class Act {
     private Act() {}

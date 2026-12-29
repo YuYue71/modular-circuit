@@ -1,3 +1,11 @@
+# 4.0.0
+
+- Some features now come in OrigoBlack, an optional add-on released beside Origo as its own JAR. To keep using them, put the OrigoBlack JAR of the same version in `mods` next to Origo; their switches, settings and keys carry over. Without it the settings screen has five tabs.
+- With OrigoBlack installed, anyone can choose whether its features need permission level 2: `/origo restrict off` lifts the restriction, `/origo restrict on` brings it back and `/origo restrict` shows the state. It starts on, and the choice is kept in `config/origo/origoblack.json`.
+- Action recorder moves to the Tools tab, after the redstone scope and event timeline. Its settings and keys stay.
+- Auto reconnect's help, the search hint and the note block stage's hint no longer name features Origo does not include.
+- For developers: an add-on mod can join Origo through the `origo` entrypoint (`OrigoAddon`), with its own features, a tab of its own and a way to hold its features back. See [the API](docs/feature-api.md).
+
 # 3.1.1
 
 - The pearl cannon calculator searches nearby feasible TNT counts first, keeps coordinates across screen changes and preserves launch height in PCRS exports.

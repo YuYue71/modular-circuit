@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Arm swing under Speed Mine's singleplayer Haste (2.0). Vanilla getHandSwingDuration is 6 - Haste level: Haste V
+ * Arm swing under very high Haste (2.0), such as from commands or an add-on's singleplayer Haste. Vanilla getHandSwingDuration is 6 - Haste level: Haste V
  * gives 1 tick (swing progress stays 0, no visible swing), Haste VI gives 0 (tickHandSwing divides by zero, the
  * progress turns NaN and the held item vanishes), higher levels go negative (no swing). Client-side entities keep
  * at least 2 ticks, the shortest swing that still animates; Haste I to IV and Mining Fatigue are unchanged.
