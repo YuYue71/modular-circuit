@@ -17,6 +17,12 @@ out/
 !gradle/wrapper/gradle-wrapper.jar
 *.iml
 
+# --- AI tools (local settings and memory) ---
+.claude/
+.codex/
+.cursor/
+CLAUDE.local.md
+
 # --- Minecraft development runtime ---
 run/
 work/
