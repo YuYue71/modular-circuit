@@ -1,3 +1,9 @@
+# 4.0.1
+
+- OrigoBlack's tab is titled OrigoBlack in every language.
+- Origo itself is unchanged. The two JARs share one version, so update both together.
+- For contributors: the repository now has [AGENTS.md](AGENTS.md) and a contribution guide in Traditional Chinese ([CONTRIBUTING.md](CONTRIBUTING.md)), shared by people and AI assistants.
+
 # 4.0.0
 
 - Some features now come in OrigoBlack, an optional add-on released beside Origo as its own JAR. To keep using them, put the OrigoBlack JAR of the same version in `mods` next to Origo; their switches, settings and keys carry over. Without it the settings screen has five tabs.
