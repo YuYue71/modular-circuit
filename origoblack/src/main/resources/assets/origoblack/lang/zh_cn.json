@@ -143,7 +143,7 @@
   "mc.ui.auto_log_health": "血量 %s",
   "mc.ui.auto_log_player": "玩家 %s 靠近",
   "mc.ui.auto_log_reason": "自动登出: %s",
-  "mc.category.cheat": "作弊功能",
+  "mc.category.cheat": "OrigoBlack",
   "mc.ui.singleplayer_only": "只在单人游戏或你开放的局域网世界有效",
   "mc.feature.speed_mine.boost": "提前完成方块 (任何服务器)",
   "mc.feature.speed_mine.margin": "服务器时序余量 (ms)",

@@ -143,7 +143,7 @@
   "mc.ui.auto_log_health": "health %s",
   "mc.ui.auto_log_player": "player %s nearby",
   "mc.ui.auto_log_reason": "Auto log: %s",
-  "mc.category.cheat": "Cheats",
+  "mc.category.cheat": "OrigoBlack",
   "mc.ui.singleplayer_only": "Works only in singleplayer or a LAN world you host",
   "mc.feature.speed_mine.boost": "Early finish (any server)",
   "mc.feature.speed_mine.margin": "Server timing margin (ms)",
