@@ -12,9 +12,9 @@
 
 ### 簡介
 
-原初 (Origo, 原名 Modular Circuit) 是 Minecraft Java 版的 Fabric 客戶端模組, 以紅石工具為主, 也收錄資料編輯與日常輔助功能. 只要裝在自己的遊戲裡, 伺服器不需安裝.
+原初 (Origo) 是一款專為設計 Minecraft 機器而生的輔助模組, 適用於 Java 版 Fabric. 從構思, 搭建到除錯, 設計機器需要的資訊和工具都收在同一個介面裡. 只要裝在自己的遊戲裡, 伺服器不需安裝.
 
-紅石電路裡很多事情是看不見的: 訊號走哪條路, 哪個元件先更新, 活塞會推動哪些方塊. 原初把這些直接標在世界裡, 再配上示波器與各種計算器, 讓你少靠猜測和反覆試錯.
+設計機器時, 很多關鍵是看不見的: 訊號走哪條路, 哪個元件先更新, 活塞會推動哪些方塊, 容器要放幾個物品才會輸出想要的訊號. 原初把這些直接標在世界裡, 再配上示波器, 計算器與資料編輯器, 讓你少靠猜測和反覆試錯, 把時間留給設計本身.
 
 ### 功能
 
@@ -22,11 +22,11 @@
 
 | 分頁 | 能做什麼 |
 | --- | --- |
-| 視覺資訊 | 把看不見的資訊畫在世界裡: 訊號路徑, 更新範圍, 計劃刻優先級, 活塞推動預覽, 準連接 (QC), 爆炸範圍, 生怪光照與實體資訊. 也有方塊, 實體與物品資料 (NBT) 編輯器, 用介面查看與修改, 不必手寫指令 |
-| 輔助功能 | 少做重複操作: 連鎖挖掘, 防生怪鋪設, 液體填充, 自動釣魚, 音符盒演奏 (文字樂譜, NBS 與 MIDI), 翻箱倒櫃 (標出裝有指定物品的容器) 與靈魂出竅 |
+| 視覺資訊 | 看清機器怎麼運作: 訊號路徑, 更新範圍, 計劃刻優先級, 活塞推動預覽, 準連接 (QC), 爆炸範圍, 生怪光照與實體資訊. 也有方塊, 實體與物品資料 (NBT) 編輯器, 用介面查看與修改, 不必手寫指令 |
+| 輔助功能 | 搭建時少做重複操作, 也有日常小工具: 連鎖挖掘, 防生怪鋪設, 液體填充, 自動釣魚, 音符盒演奏 (文字樂譜, NBS 與 MIDI), 翻箱倒櫃 (標出裝有指定物品的容器) 與靈魂出竅 |
 | 原版修正 | 修正原版的小麻煩: 互動防誤觸, 方塊同步校驗, Boss 血條合併, 音效過濾與伽瑪值覆寫 |
-| 輔助工具 | 紅石分析與計算: 紅石示波器與事件時間軸, 優先級排列, 進制與位元, 時脈頻率, 容器訊號, 珍珠炮, 訊號編碼, 比較器鏈與邏輯化簡 |
-| 通用功能 | 指令巨集與指令輪盤, 快捷面板, 自動重連, TPS 與效能監視 |
+| 輔助工具 | 動手前先算好, 測試時量清楚: 紅石示波器與事件時間軸, 優先級排列, 進制與位元, 時脈頻率, 容器訊號, 珍珠炮, 訊號編碼, 比較器鏈與邏輯化簡 |
+| 通用功能 | 指令巨集與指令輪盤 (常用的測試指令可綁成快捷鍵或放進輪盤), 快捷面板, 自動重連, TPS 與效能監視 |
 | 作弊功能 | 改變原版移動, 戰鬥與施工規則的功能, 例如飛行, 移動加速與自動搭路. 權限等級 2 以上才會顯示 |
 
 - 每個功能在遊戲內都附有說明與用法.
@@ -41,7 +41,7 @@
 3. 關閉遊戲, 把原初的 JAR 放進實例的 `mods` 資料夾.
 4. 進入世界輸入 `/origo`, 看到功能清單就完成了.
 
-**更新**. 先備份 `config/origo/`, 再移除舊的 JAR, 每個實例只留一份原初. 從 Modular Circuit 更新時, 舊設定會自動沿用. 各版變更見 [CHANGELOG](CHANGELOG.md).
+**更新**. 先備份 `config/origo/`, 再移除舊的 JAR, 每個實例只留一份原初. 從舊版更新時, 設定會自動沿用. 各版變更見 [CHANGELOG](CHANGELOG.md).
 
 **自行建置**. 在專案根目錄執行 `./gradlew build` (Windows 為 `.\gradlew.bat build`), JAR 會在 `build/libs/`. 所需的 JDK 見 [build.gradle](build.gradle).
 
@@ -70,9 +70,9 @@
 
 ### About
 
-Origo (原初, formerly Modular Circuit) is a client-side Fabric mod for Minecraft Java Edition. It centers on redstone tools and also covers data editing and everyday helpers. Install it in your own game; servers need nothing.
+Origo (原初) is a helper mod made for designing Minecraft machines, for Fabric on Java Edition. From the first idea through building to debugging, it puts the information and tools machine design needs in one interface. Install it in your own game; servers need nothing.
 
-Much of a redstone circuit is invisible: where a signal goes, which component updates first, which blocks a piston will push. Origo marks these in the world and adds a scope and a set of calculators, so you guess less and retry less.
+Much of what matters in a machine is invisible while you design it: where a signal goes, which component updates first, which blocks a piston will push, how many items a container needs for the signal you want. Origo marks these in the world and adds a scope, calculators and data editors, so you spend less time guessing and retrying and more on the design itself.
 
 ### Features
 
@@ -80,11 +80,11 @@ Features sit in six tabs. All start off: turn on what you need, and give any of 
 
 | Tab | What it does |
 | --- | --- |
-| Visuals | Draws hidden information in the world: signal paths, update ranges, scheduled tick priority, piston previews, quasi-connectivity (QC), explosion ranges, spawn light levels and entity info. Also block, entity and item data (NBT) editors to view and change data without typing commands |
-| Assist | Cuts repetitive work: vein miner, spawn proofer, liquid filler, auto fish, notebot (text songs, NBS and MIDI), Rummage (marks containers holding the items you want) and Freecam |
+| Visuals | Shows how a machine works: signal paths, update ranges, scheduled tick priority, piston previews, quasi-connectivity (QC), explosion ranges, spawn light levels and entity info. Also block, entity and item data (NBT) editors to view and change data without typing commands |
+| Assist | Cuts repetitive work while you build, plus everyday helpers: vein miner, spawn proofer, liquid filler, auto fish, notebot (text songs, NBS and MIDI), Rummage (marks containers holding the items you want) and Freecam |
 | Vanilla fixes | Smooths small vanilla annoyances: interaction guard, block sync, boss bar stacking, sound filter and gamma override |
-| Tools | Redstone analysis and math: redstone scope with an event timeline, priority permutations, base and bitwise, clock frequency, container signal, pearl cannon, signal encoder, comparator chain and logic minimizer |
-| General | Command macros and the command wheel, quick panels, auto reconnect, tick and performance monitors |
+| Tools | Work it out before you build and measure it while you test: redstone scope with an event timeline, priority permutations, base and bitwise, clock frequency, container signal, pearl cannon, signal encoder, comparator chain and logic minimizer |
+| General | Command macros and the command wheel (put the test commands you use often on a key or the wheel), quick panels, auto reconnect, tick and performance monitors |
 | Cheats | Features that change the vanilla rules of movement, combat and building, such as flight, speed and scaffold. Shown only at permission level 2 or higher |
 
 - Every feature has its description and instructions in game.
@@ -99,7 +99,7 @@ Features sit in six tabs. All start off: turn on what you need, and give any of 
 3. Close the game and put the Origo JAR in the instance's `mods` folder.
 4. Enter a world and run `/origo`. When the feature list opens, you are done.
 
-**Updating**. Back up `config/origo/`, then remove the old JAR; keep one copy of Origo per instance. Coming from Modular Circuit, your old settings carry over by themselves. See the [changelog](CHANGELOG.md) for each version's changes.
+**Updating**. Back up `config/origo/`, then remove the old JAR; keep one copy of Origo per instance. Updating from an older version, your settings carry over by themselves. See the [changelog](CHANGELOG.md) for each version's changes.
 
 **Building**. Run `./gradlew build` (on Windows `.\gradlew.bat build`) in the repository root; the JAR lands in `build/libs/`. See [build.gradle](build.gradle) for the JDK it needs.
 
