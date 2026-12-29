@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "package": "tw.yuyue.origoblack.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["AttackHooksMixin", "BlinkPacketMixin", "CombatHooksMixin", "FallGuardMixin", "FluidFloorMixin", "FluidFreeMixin",
+    "FovMixin", "GlideStartMixin", "HoneySlideMixin", "HoverMixin", "MiningAnswerMixin", "NoSlowMixin", "NoSlowPlayerMixin",
+    "ReachHooksMixin", "SetbackMixin", "SlimeStepMixin", "VelocityMixin"],
+  "mixins": ["TraverseMixin", "GroundMixin", "ClimbMixin", "EffectAccessor", "TridentBoostMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

@@ -31,10 +31,9 @@ import static tw.yuyue.origo.api.Setting.*;
 /**
  * 1.6.2 routine and connection features (2.0 release).
  * Connection features never fight the player: Auto Reconnect only waits on the disconnect screen and leaving
- * it cancels the countdown; bans, whitelist refusals, kicks and Auto Log never reconnect.
- * Effect timers run on the server, so Potion Saver works only on the integrated server (LocalServer).
+ * it cancels the countdown; bans, whitelist refusals, kicks and a disconnect marked on purpose never reconnect.
  * Timing settings are milliseconds (2.0); Auto Reconnect and Anti AFK follow the system clock.
- * Depends on: Act, Control, Pace (Anti AFK), LocalServer (Potion Saver), Notebot (registered here);
+ * Depends on: Act, Control, Pace (Anti AFK), Notebot (registered here);
  * mixins PortalScreenMixin, TimeUpdateMixin, DisconnectScreenMixin.
  * Hooks: Origo calls joined() and disconnected(); DisconnectScreenMixin calls disconnectScreen().
  */
@@ -45,19 +44,20 @@ public final class Routine {
     static ConnectionDiag diag;
     private static ServerInfo lastServer;
     private static long joinedAt;
-    /** Set by Auto Log so the following disconnect screen never reconnects. */
-    static boolean leftOnPurpose;
+    /** Set through leaveOnPurpose so the following disconnect screen never reconnects. */
+    private static boolean leftOnPurpose;
+
+    /** An add-on is about to disconnect on purpose: Auto Reconnect skips the disconnect screen that follows. */
+    public static void leaveOnPurpose() { leftOnPurpose = true; }
 
     public static void register(FeatureRegistrar r) {
         // Before Auto Reconnect's own listener, which needs Disconnect.shown already set for the same screen.
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> screenInit(screen));
         r.register(new AutoReconnect());
-        r.register(new AutoLog());
         r.register(new TickMonitor());
         r.register(new ConnectionDiag());
         r.register(new Portals());
         r.register(new AntiAfk());
-        r.register(new PotionSaver());
         var notebot = new Notebot();
         notebot.registrar = r;
         r.register(notebot);
@@ -188,49 +188,10 @@ public final class Routine {
         }
     }
 
-    // ---- auto log -----------------------------------------------------------------------------------------
-
-    /** Leaves a multiplayer server when health drops low or a listed player comes near. Never in singleplayer. */
-    static final class AutoLog implements ToggleFeature {
-        private final Setting<Integer> health = integer("health", 6, 0, 19);
-        private final Setting<Boolean> players = bool("players_near", false);
-        private final Setting<Integer> range = integer("range", 24, 4, 128);
-        private final Setting<String> ignore = string("ignore", "", 512);
-        private final Setting<Boolean> totem = bool("no_totem_only", false);
-        public String id() { return "auto_log"; }
-        public String category() { return "other"; }
-        public String subcategory() { return "system"; }
-        public boolean requiresWorld() { return true; }
-        public List<Setting<?>> settings() { return List.of(health, totem, players, range, ignore); }
-        public void tick() {
-            var client = MinecraftClient.getInstance();
-            var player = client.player;
-            if (player == null || client.isIntegratedServerRunning() || client.getNetworkHandler() == null || player.isCreative()) return;
-            String why = null;
-            boolean hasTotem = player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING) || player.getMainHandStack().isOf(Items.TOTEM_OF_UNDYING);
-            if (health.get() > 0 && player.getHealth() <= health.get() && !(totem.get() && hasTotem))
-                why = I18n.translate("mc.ui.auto_log_health", String.format(Locale.ROOT, "%.1f", player.getHealth()));
-            if (why == null && players.get()) {
-                var skip = new HashSet<String>();
-                for (String n : ignore.get().split(",")) if (!n.isBlank()) skip.add(n.trim().toLowerCase(Locale.ROOT));
-                for (PlayerEntity other : client.world.getPlayers()) {
-                    if (other == player || skip.contains(other.getGameProfile().getName().toLowerCase(Locale.ROOT))) continue;
-                    if (other.squaredDistanceTo(player) <= range.get() * range.get()) {
-                        why = I18n.translate("mc.ui.auto_log_player", other.getGameProfile().getName());
-                        break;
-                    }
-                }
-            }
-            if (why == null) return;
-            leftOnPurpose = true;
-            client.getNetworkHandler().getConnection().disconnect(Text.translatable("mc.ui.auto_log_reason", why));
-        }
-    }
-
     // ---- tick monitor -------------------------------------------------------------------------------------
 
     /** Estimates server TPS from world time packets and shows ping and how long the server has been silent. */
-    static final class TickMonitor implements ToggleFeature, HudRenderer {
+    public static final class TickMonitor implements ToggleFeature, HudRenderer {
         private static final double[] TPS = new double[8];
         private static int count, next;
         private static long lastNanos, lastTime;
@@ -262,7 +223,7 @@ public final class Routine {
             lastTime = worldTime;
         }
 
-        static double tps() {
+        public static double tps() {
             if (count == 0) return -1;
             double sum = 0;
             for (int i = 0; i < count; i++) sum += TPS[i];
@@ -410,38 +371,5 @@ public final class Routine {
             pitch = player.getPitch();
         }
         public void onDisable() { Control.release(id()); }
-    }
-
-    // ---- potion saver -------------------------------------------------------------------------------------
-
-    /**
-     * Keeps the timers of beneficial effects from running down while the player stands still (LocalServer.saved
-     * decides which: not harmful, beacon or infinite ones). Effects tick on the server every tick whatever the
-     * client sends, so this only works on the integrated server (singleplayer or a hosted LAN world) through
-     * LocalServer; on other servers it says so once and does nothing.
-     */
-    static final class PotionSaver implements ToggleFeature {
-        private boolean warned;
-        public String id() { return "potion_saver"; }
-        public String category() { return "other"; }
-        public String subcategory() { return "survival"; }
-        public boolean requiresWorld() { return true; }
-        public void tick() {
-            var client = MinecraftClient.getInstance();
-            var player = client.player;
-            if (player == null) { LocalServer.saveEffects(false); return; }
-            if (!LocalServer.available()) {
-                if (!warned) { warned = true; Act.tell("mc.ui.singleplayer_only"); }
-                LocalServer.saveEffects(false);
-                return;
-            }
-            warned = false;
-            boolean still = player.isOnGround() && player.getVelocity().horizontalLengthSquared() < 1e-6
-                    && !player.handSwinging && !player.isUsingItem() && client.options.forwardKey.isPressed() == false
-                    && !client.options.backKey.isPressed() && !client.options.leftKey.isPressed() && !client.options.rightKey.isPressed()
-                    && !client.options.jumpKey.isPressed();
-            LocalServer.saveEffects(still);
-        }
-        public void onDisable() { warned = false; LocalServer.saveEffects(false); }
     }
 }

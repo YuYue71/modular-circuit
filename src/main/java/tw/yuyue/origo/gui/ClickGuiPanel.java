@@ -74,8 +74,8 @@ final class ClickGuiPanel {
     // ---- what the items were built from ----------------------------------------------------------------------
     private List<String> builtPins = List.of();
     private String builtLanguage = "", builtOpen, builtName = "";
-    /** Whether the cheat restriction hid the cheat tab when the rows were built. */
-    private boolean builtHidden;
+    /** FeatureManager.gates when the rows were built: a change of what add-ons withhold builds them again. */
+    private int builtGates = -1;
     private int builtWidth = -1;
     private boolean builtRemote, builtManaged;
     private SettingRows editor;
@@ -114,9 +114,9 @@ final class ClickGuiPanel {
         // Locked settings depend on the world kind and on the shared range controls (see SettingRows).
         boolean remote = client.world != null && client.getServer() == null, managed = VisualDisplay.managesRange();
         if (open != null && !pins.contains(open)) open = null;
-        boolean hidden = manager.cheatsHidden();
+        int gates = manager.gates();
         if (pins.equals(builtPins) && language.equals(builtLanguage) && wanted == builtWidth && Objects.equals(open, builtOpen)
-                && remote == builtRemote && managed == builtManaged && custom.equals(builtName) && hidden == builtHidden) return false;
+                && remote == builtRemote && managed == builtManaged && custom.equals(builtName) && gates == builtGates) return false;
         if (byId == null) {
             byId = new HashMap<>();
             for (Feature f : manager.features()) byId.put(f.id(), f);
@@ -130,7 +130,7 @@ final class ClickGuiPanel {
         builtRemote = remote;
         builtManaged = managed;
         builtName = custom;
-        builtHidden = hidden;
+        builtGates = gates;
         String named = custom.isBlank() ? Text.translatable("mc.gui.quick.title_n", index + 1).getString() : custom;
         title = Theme.fit(named, wanted - 2 * MARGIN - 12);
         empty = Text.translatable("mc.gui.quick.empty").getString();
@@ -140,7 +140,7 @@ final class ClickGuiPanel {
         int textWidth = wanted - 2 * MARGIN - 22;
         for (String id : builtPins) {
             Feature f = byId.get(id);
-            // A pin the cheat restriction withholds stays pinned but shows no row until the restriction lets it go.
+            // A withheld pin, or one of a feature that is not installed (an add-on removed), stays pinned but shows no row.
             if (f == null || !FeatureManager.pinnable(f) || manager.withheld(f)) continue;
             var row = new FeatureItem(f, Theme.fit(Text.translatable("mc.feature." + id + ".name").getString(), textWidth));
             list.add(row);

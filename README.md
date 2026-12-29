@@ -18,7 +18,7 @@
 
 ### 功能
 
-功能分在六個分頁, 全部預設關閉, 需要哪個開哪個, 每個都能單獨綁快捷鍵.
+功能分在五個分頁, 全部預設關閉, 需要哪個開哪個, 每個都能單獨綁快捷鍵.
 
 | 分頁 | 能做什麼 |
 | --- | --- |
@@ -27,12 +27,12 @@
 | 原版修正 | 修正原版的小麻煩: 互動防誤觸, 方塊同步校驗, Boss 血條合併, 音效過濾與伽瑪值覆寫 |
 | 輔助工具 | 動手前先算好, 測試時量清楚: 紅石示波器與事件時間軸, 優先級排列, 進制與位元, 時脈頻率, 容器訊號, 珍珠炮, 訊號編碼, 比較器鏈與邏輯化簡 |
 | 通用功能 | 指令巨集與指令輪盤 (常用的測試指令可綁成快捷鍵或放進輪盤), 快捷面板, 自動重連, TPS 與效能監視 |
-| 作弊功能 | 改變原版移動, 戰鬥與施工規則的功能, 例如飛行, 移動加速與自動搭路. 權限等級 2 以上才會顯示 |
 
 - 每個功能在遊戲內都附有說明與用法.
 - 介面跟隨遊戲語言, 提供繁體中文, 簡體中文與英文.
-- 移動與戰鬥功能請只在自己或允許的伺服器使用, 伺服器的反作弊仍然有效.
 - 想加入自己的功能, 可從 [新增功能教學](docs/adding-a-feature.md) 與 [API](docs/feature-api.md) 開始.
+
+**選用擴充 OrigoBlack**. 另外提供的附加模組, 和原初在同一個 Release 發布, 不裝也不影響原初. 要使用時, 把同版本的 OrigoBlack JAR 和原初一起放進 `mods`. 預設權限等級 2 以上才會顯示它的分頁; 輸入 `/origo restrict off` 解除這項限制, `/origo restrict on` 恢復, `/origo restrict` 查看目前狀態. 請只在自己或允許的伺服器使用.
 
 ### 安裝
 
@@ -43,7 +43,7 @@
 
 **更新**. 先備份 `config/origo/`, 再移除舊的 JAR, 每個實例只留一份原初. 從舊版更新時, 設定會自動沿用. 各版變更見 [CHANGELOG](CHANGELOG.md).
 
-**自行建置**. 在專案根目錄執行 `./gradlew build` (Windows 為 `.\gradlew.bat build`), JAR 會在 `build/libs/`. 所需的 JDK 見 [build.gradle](build.gradle).
+**自行建置**. 在專案根目錄執行 `./gradlew build` (Windows 為 `.\gradlew.bat build`), 原初的 JAR 在 `build/libs/`, OrigoBlack 的在 `origoblack/build/libs/`. 所需的 JDK 見 [build.gradle](build.gradle).
 
 ### 使用方式
 
@@ -76,7 +76,7 @@ Much of what matters in a machine is invisible while you design it: where a sign
 
 ### Features
 
-Features sit in six tabs. All start off: turn on what you need, and give any of them its own key.
+Features sit in five tabs. All start off: turn on what you need, and give any of them its own key.
 
 | Tab | What it does |
 | --- | --- |
@@ -85,12 +85,12 @@ Features sit in six tabs. All start off: turn on what you need, and give any of 
 | Vanilla fixes | Smooths small vanilla annoyances: interaction guard, block sync, boss bar stacking, sound filter and gamma override |
 | Tools | Work it out before you build and measure it while you test: redstone scope with an event timeline, priority permutations, base and bitwise, clock frequency, container signal, pearl cannon, signal encoder, comparator chain and logic minimizer |
 | General | Command macros and the command wheel (put the test commands you use often on a key or the wheel), quick panels, auto reconnect, tick and performance monitors |
-| Cheats | Features that change the vanilla rules of movement, combat and building, such as flight, speed and scaffold. Shown only at permission level 2 or higher |
 
 - Every feature has its description and instructions in game.
 - The interface follows the game's language, with Traditional Chinese, Simplified Chinese and English.
-- Use movement and combat features only on your own servers or where they are allowed; server anti-cheat still applies.
 - To add your own features, start with the [worked example](docs/adding-a-feature.md) and the [API](docs/feature-api.md).
+
+**OrigoBlack, an optional add-on**. A separate mod released with Origo in the same release; Origo works the same without it. To use it, put the OrigoBlack JAR of the same version in `mods` next to Origo. By default its tab shows only at permission level 2 or higher; run `/origo restrict off` to lift that, `/origo restrict on` to bring it back and `/origo restrict` to see the current state. Use it only on your own servers or where it is allowed.
 
 ### Installation
 
@@ -101,7 +101,7 @@ Features sit in six tabs. All start off: turn on what you need, and give any of 
 
 **Updating**. Back up `config/origo/`, then remove the old JAR; keep one copy of Origo per instance. Updating from an older version, your settings carry over by themselves. See the [changelog](CHANGELOG.md) for each version's changes.
 
-**Building**. Run `./gradlew build` (on Windows `.\gradlew.bat build`) in the repository root; the JAR lands in `build/libs/`. See [build.gradle](build.gradle) for the JDK it needs.
+**Building**. Run `./gradlew build` (on Windows `.\gradlew.bat build`) in the repository root; Origo's JAR lands in `build/libs/` and OrigoBlack's in `origoblack/build/libs/`. See [build.gradle](build.gradle) for the JDK it needs.
 
 ### Usage
 

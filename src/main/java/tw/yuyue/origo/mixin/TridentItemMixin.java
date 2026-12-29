@@ -11,8 +11,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import tw.yuyue.origo.net.Hooks;
 
 /**
- * Dry Riptide and Trident Boost on the client. The class is common, so the integrated server's copy is
- * patched too; Hooks answer only for the local player in the client world, so the server stays vanilla.
+ * Dry Riptide on the client. The class is common, so the integrated server's copy is patched too; Hooks answer
+ * only for the local player in the client world, so the server stays vanilla. An add-on may patch the launch itself
+ * (a different call in onStoppedUsing) with a mixin of its own.
  */
 @Mixin(TridentItem.class)
 abstract class TridentItemMixin {
@@ -20,13 +21,6 @@ abstract class TridentItemMixin {
             target = "Lnet/minecraft/entity/player/PlayerEntity;isTouchingWaterOrRain()Z"))
     private boolean origo$dry(PlayerEntity player) {
         return player.isTouchingWaterOrRain() || Hooks.dryRiptide(player);
-    }
-
-    @Redirect(method = "onStoppedUsing", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/entity/player/PlayerEntity;addVelocity(DDD)V"))
-    private void origo$boost(PlayerEntity player, double x, double y, double z) {
-        double k = player.getWorld().isClient ? Hooks.clientTridentBoost.applyAsDouble(player) : 1;
-        player.addVelocity(x * k, y * k, z * k);
     }
 
     @Inject(method = "onStoppedUsing", at = @At("TAIL"))

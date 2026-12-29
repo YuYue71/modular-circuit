@@ -42,7 +42,7 @@ public final class FeatureManager implements FeatureRegistrar {
         return keySet(a).equals(keySet(b));
     }
 
-    /** Whether another shortcut uses this key. A feature the cheat restriction withholds counts as absent. */
+    /** Whether another shortcut uses this key. A withheld feature (addWithhold) counts as absent. */
     public boolean conflict(Feature except, String key) {
         return sameKeys(menuKey,key) || sameKeys(masterKey,key) || usedByCommand(key)
                 || registry.values().stream().anyMatch(other -> other != except && !withheld(other) && sameKeys(key(other),key));
@@ -286,49 +286,22 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     /*
-     * Cheat restriction (user decision, drawn up with the players of the private servers): below permission level 2
-     * the cheat tab's features are withheld, paused as the master switch pauses them, their switches and keys kept,
-     * and a key on one does nothing. Level 2 or higher (user decision) shows them. Only the password lock turns the
-     * restriction off (user decision): the key CheatLock derives from the right password is saved in
-     * general.cheatKey, and the restriction counts as off only while that key proves; a hand-edited config, or the
-     * plain cheatRestrictions flag of older versions, keeps it on. Which features count comes from the client
-     * (Catalog, the one source); none count until it is set, so tests and other callers see no change.
+     * Withholding (OrigoHost.withhold): an add-on can hold features back, for example below a permission level. A
+     * withheld feature is paused as the master switch pauses it, its switches and keys kept, and a key on it does
+     * nothing; the menu leaves it out. Tests add up; none is set until an add-on sets one, so tests and other callers
+     * see no change. gates counts the changes (regate), so screens and key bindings can tell when to catch up.
      */
-    private boolean cheatRestrictions = true, permitted;
-    private byte[] cheatKey;
-    private CheatLock lock = CheatLock.PRODUCT;
-    private Predicate<Feature> cheat = f -> false;
-    public void setCheatTest(Predicate<Feature> test) { cheat = Objects.requireNonNull(test); }
-    /** The lock keys are checked against; tests set their own before load. */
-    public void setCheatLock(CheatLock lock) { this.lock = Objects.requireNonNull(lock); }
-    public CheatLock cheatLock() { return lock; }
-    public boolean cheatRestrictions() { return cheatRestrictions; }
-    /**
-     * Sets the restriction with a key from CheatLock.open: false lifts it and keeps the key, true puts it back and
-     * forgets the key. A key that does not prove changes nothing; returns whether it proved.
-     */
-    public boolean setCheatRestrictions(boolean state, byte[] key) {
-        if (!lock.proves(key)) return false;
-        cheatKey = state ? null : key.clone();
-        if (cheatRestrictions != state) {
-            cheatRestrictions = state;
-            regate();
-        }
-        changed();
-        return true;
-    }
-    /** Whether the player holds permission level 2 or higher; false without a world. Set every client tick. */
-    public void setPermitted(boolean state) {
-        if (permitted == state) return;
-        permitted = state;
-        regate();
-    }
-    /** Whether the cheat tab is hidden: the restriction is on and the player is below permission level 2. */
-    public boolean cheatsHidden() { return cheatRestrictions && !permitted; }
-    /** Whether the cheat restriction holds this feature back. */
-    public boolean withheld(Feature f) { return cheatsHidden() && cheat.test(f); }
-    /** A change of restriction or permission: held keys of withheld features let go, every feature resyncs. */
-    private void regate() {
+    private Predicate<Feature> withhold = f -> false;
+    private int gates;
+    /** Adds a test that holds features back; any test answering true withholds a feature. Call regate after a change. */
+    public void addWithhold(Predicate<Feature> test) { withhold = withhold.or(Objects.requireNonNull(test)); }
+    /** Whether a withhold test holds this feature back now. */
+    public boolean withheld(Feature f) { return withhold.test(f); }
+    /** Number of withhold changes so far; a screen or key map built at another count is out of date. */
+    public int gates() { return gates; }
+    /** A change of what the withhold tests answer: held keys of withheld features let go, every feature resyncs. */
+    public void regate() {
+        gates++;
         inputEpoch++;
         held.removeIf(id -> {
             Feature f = registry.get(id);
@@ -455,16 +428,6 @@ public final class FeatureManager implements FeatureRegistrar {
         return obj.get(key) instanceof JsonPrimitive p && p.isBoolean() ? p.getAsBoolean() : fallback;
     }
 
-    /** The saved cheat key when it is valid Base64 and the lock accepts it, else null (the restriction stays on). */
-    private byte[] savedKey(String text) {
-        try {
-            byte[] key = java.util.Base64.getDecoder().decode(text);
-            return lock.proves(key) ? key : null;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
     // Split the old nested QC preference once. Keep the original object intact for downgrades.
     private void migrateQc(JsonObject entries) {
         if (!registry.containsKey("qc") || entries.has("qc")
@@ -558,8 +521,6 @@ public final class FeatureManager implements FeatureRegistrar {
         menuKey = text(general, "openMenu", DEFAULT_MENU);
         masterKey = text(general, "masterKey", DEFAULT_MASTER);
         uiBlur = bool(general, "uiBlur", true);
-        cheatKey = savedKey(text(general, "cheatKey", ""));
-        cheatRestrictions = cheatKey == null;
         read(general, "uiBrightness", uiBrightness);
         read(general, "uiAccent", uiAccent);
         read(general, "uiRainbow", uiRainbow);
@@ -667,9 +628,9 @@ public final class FeatureManager implements FeatureRegistrar {
         general.addProperty("openMenu", menuKey);
         general.addProperty("masterKey", masterKey);
         general.addProperty("uiBlur", uiBlur);
+        // The restriction lock of 3.0 to 3.1 is gone; drop what it saved.
         general.remove("cheatRestrictions");
-        if (cheatKey != null) general.addProperty("cheatKey", java.util.Base64.getEncoder().encodeToString(cheatKey));
-        else general.remove("cheatKey");
+        general.remove("cheatKey");
         general.addProperty("uiBrightness", uiBrightness.get());
         general.addProperty("uiAccent", uiAccent.get());
         general.addProperty("uiRainbow", uiRainbow.get());

@@ -5,12 +5,10 @@ import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import tw.yuyue.origo.play.Building;
-import tw.yuyue.origo.play.Combat;
 
-/** Block break events and reach for the 2.0 building features; the attack hook feeds Criticals. */
+/** Block break events for the 2.0 building and mining features (Block sync, Regrow and Vein Miner). */
 @Mixin(ClientPlayerInteractionManager.class)
 abstract class BuildHooksMixin {
     @Inject(method = "breakBlock", at = @At("HEAD"))
@@ -18,15 +16,4 @@ abstract class BuildHooksMixin {
 
     @Inject(method = "breakBlock", at = @At("RETURN"))
     private void origo$after(BlockPos pos, CallbackInfoReturnable<Boolean> cir) { if (cir.getReturnValueZ()) Building.broken(pos); }
-
-    @Inject(method = "getReachDistance", at = @At("RETURN"), cancellable = true)
-    private void origo$reach(CallbackInfoReturnable<Float> cir) {
-        float r = Building.reach(cir.getReturnValueF());
-        if (r != cir.getReturnValueF()) cir.setReturnValue(r);
-    }
-
-    @Inject(method = "attackEntity", at = @At("HEAD"))
-    private void origo$attack(net.minecraft.entity.player.PlayerEntity player, net.minecraft.entity.Entity target, CallbackInfo ci) {
-        Combat.beforeAttack(target);
-    }
 }

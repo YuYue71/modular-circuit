@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "origoblack",
+  "version": "${version}",
+  "name": "OrigoBlack",
+  "description": "An optional add-on for Origo.",
+  "authors": ["YuYueSama"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "origo": ["tw.yuyue.origoblack.OrigoBlack"]
+  },
+  "mixins": ["origoblack.mixins.json"],
+  "depends": {
+    "minecraft": "=1.20.4",
+    "fabricloader": ">=0.15.11",
+    "fabric-api": "*",
+    "java": ">=17",
+    "origo": "${version}"
+  }
+}

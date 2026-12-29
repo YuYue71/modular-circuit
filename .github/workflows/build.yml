@@ -14,9 +14,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew --no-daemon clean build
       - name: Check mod metadata
-        run: jar tf build/libs/origo-*+mc1.20.4.jar | grep -Fx fabric.mod.json
+        run: |
+          jar tf build/libs/origo-*+mc1.20.4.jar | grep -Fx fabric.mod.json
+          jar tf origoblack/build/libs/origoblack-*+mc1.20.4.jar | grep -Fx fabric.mod.json
       - uses: actions/upload-artifact@v4
         with:
           name: origo
           path: build/libs/origo-*+mc1.20.4.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: origoblack
+          path: origoblack/build/libs/origoblack-*+mc1.20.4.jar
           if-no-files-found: error

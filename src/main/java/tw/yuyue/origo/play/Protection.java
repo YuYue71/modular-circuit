@@ -32,7 +32,7 @@ public final class Protection {
         }
         return out;
     }
-    static void tell(String key, Object... args) {
+    public static void tell(String key, Object... args) {
         var player = MinecraftClient.getInstance().player;
         if (player != null) player.sendMessage(Text.translatable(key, args), true);
     }

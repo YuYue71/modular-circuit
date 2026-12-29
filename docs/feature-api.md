@@ -11,9 +11,22 @@ Implement one interface in `tw.yuyue.origo.api` and register a single instance b
 | ScreenProvider | createScreen(parent) for a one-shot tool. |
 | HudRenderer, WorldRenderer | Add either to a continuous feature to draw only while active. |
 
-Use unique stable lower-case ASCII IDs with digits and underscores. The settings screen has six tabs: Redstone, Display, Features, Movement, Combat and General. Built-in features are placed by gui/Catalog. A feature not listed there is placed by its category(): visual goes to Display and tools to Redstone. For features, fixes and any other category, subcategory() decides first: combat, movement and display go to their tabs, building, inventory and player go to Features. Without a matching subcategory, features and fixes go to Features and everything else goes to General. Search covers every tab. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
+Use unique stable lower-case ASCII IDs with digits and underscores. The settings screen has five built-in tabs: Visuals, Assist, Vanilla fixes, Tools and General, followed by any tab an add-on adds. Built-in features are placed by gui/Catalog. A feature not listed there is placed by its category(): visual goes to Visuals and tools to Tools. For fixes, features and any other category, subcategory() decides first: display goes to Visuals; building, inventory, player, combat and movement go to Assist. Without a matching subcategory, fixes go to Vanilla fixes, features to Assist and everything else to General. Search covers every tab. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
 
 Return the same Setting instances from settings(). Factories include bool, integer, millis, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
+
+## Add-on mods
+
+A separate Fabric mod can add features without changing Origo. List a class implementing `api.OrigoAddon` under the `origo` entrypoint of its fabric.mod.json and depend on `origo`. Origo calls `register(OrigoHost host)` once at start on the client thread, after its own features and before the configuration loads, so the add-on's features keep their switches, settings and keys like built-in ones. Through the host an add-on can:
+
+| Method | Use |
+| --- | --- |
+| features() | Register features as built-in ones are registered. IDs must not clash with Origo's. |
+| tab(id, order) | Add a tab after the built-in ones. Its title is the translation `mc.category.<id>`, which the add-on ships. order lists feature IDs in runs, drawn with a small gap between runs. |
+| withhold(test) | Hold features back while test answers true: they pause, their keys do nothing and they leave the menu, its search and the quick panels, while their switches, settings and keys stay. Call regate() after what test answers changes. |
+| onTick, onDisconnect | Run the add-on's own bookkeeping every client tick, and when the client leaves a world or server. |
+
+An add-on that fails in register is logged and skipped; Origo starts without it.
 
 ## Timing settings
 

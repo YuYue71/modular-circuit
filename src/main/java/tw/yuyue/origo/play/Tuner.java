@@ -32,7 +32,7 @@ import tw.yuyue.origo.sequence.ActionReceipt;
  *    that does not finish the block calls NoteBlock.onBlockBreakStart, which plays the note, and the abort
  *    clears the mining state again (ServerPlayerInteractionManager.processBlockBreakingAction).
  * The server checks reach (eye to block centre, 6 blocks) in both handlers; the work stays inside the client's own
- * reach (Act.reach, which the Reach feature may raise to 6).
+ * reach (Act.reach, which an add-on may raise to 6).
  * Tuning works in survival and creative; strikes only sound in survival (see silent()), adventure and spectator
  * ignore both (see blocked()).
  * Depends on: Act, Pace (tuning bursts), ActionReceipt (acknowledged clicks), mixin InteractionAccessor, Assign.

@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 /**
  * The client's block breaking state for the 2.0 mining features: progress and target (read-only), the client-side
- * pause after each finished block (Speed Mine clears it) and the hotbar slot sync (Speed Mine's auto tool, and the
- * combat auras sending the original slot back at once).
+ * pause after each finished block and the hotbar slot sync; public, so add-ons may shorten the pause or sync a slot
+ * at once.
  */
 @Mixin(ClientPlayerInteractionManager.class)
 public interface InteractionAccessor {

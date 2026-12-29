@@ -83,18 +83,13 @@ public final class MacroRanges {
         return s.isEmpty() || s.startsWith("#") || s.startsWith("@") ? null : s;
     }
 
-    /**
-     * The expected range of one command (no slash) from the player's current state; null without a connection, and for
-     * the cheat lock's command, which stays in the client and is deliberately missing from the tree (it would be
-     * reported as a syntax error otherwise).
-     */
+    /** The expected range of one command (no slash) from the player's current state; null without a connection. */
     public CommandRanges.Result inspect(String command) {
         var client = MinecraftClient.getInstance();
         var handler = client.getNetworkHandler();
         var player = client.player;
         var world = client.world;
         if (handler == null || player == null || world == null || command == null || command.isBlank()) return null;
-        if (CheatLock.isCommand("/" + command)) return null;
         try {
             var dispatcher = handler.getCommandDispatcher();
             ParseResults<CommandSource> parse = dispatcher.parse(command, handler.getCommandSource());
