@@ -1,3 +1,10 @@
+# 4.2.0
+
+- Elytra experience: on a multiplayer server your speed still stays under Mach 1 (314 blocks per second), unless the server runs High Speed Chunk Guard 1.1.0 or newer and opens a speed with its `client-speed-limit` setting. Origo then takes that server's limit instead, or no limit at all, while your own Speed limit still holds; without it nothing changes. Limit speed to map loading stands aside on such a server, since the server sends no terrain along a fast flight.
+- High Speed Chunk Guard 1.1.0 is released with this version: `client-speed-limit`, off by default, tells players' Origo how fast they may fly on the server, `-1` for no limit. It holds only where players are parked, so the Nether keeps Mach 1 by default. An existing settings file does not gain the new line by itself; add it to use it.
+- For contributors: AGENTS.md and CONTRIBUTING.md now say that Origo may read a permission a server offers on its own, as long as nothing changes without it.
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.1.1
 
 - Elytra experience: the stacking firework boost is rebalanced. The first few fireworks add only a little over vanilla, then each adds more than the one before; on a multiplayer server about 17 flight duration 3 fireworks in a row take you to 300 blocks per second, within the server's limit. A longer flight duration adds more: duration 3 adds three times duration 1, as it takes three times the gunpowder, and longer durations made with commands keep adding more. A firework with a negative flight duration, which vanilla burns out at once, no longer adds speed.

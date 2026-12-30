@@ -32,7 +32,7 @@
 
 **選用擴充 OrigoBlack**. 另外提供的附加模組, 和原初在同一個 Release 發布, 不裝也不影響原初. 要使用時, 把同版本的 OrigoBlack JAR 和原初一起放進 `mods`. 預設權限等級 2 以上才會顯示它的分頁; 輸入 `/origo restrict off` 解除這項限制, `/origo restrict on` 恢復, `/origo restrict` 查看目前狀態. 請只在自己或允許的伺服器使用.
 
-**伺服器選用 High Speed Chunk Guard**. 給允許高速飛行的伺服器使用的伺服器模組, 和原初在同一個 Release 發布: 玩家飛得太快時伺服器暫停跟隨, 不在沿路載入區塊, 慢下來後再放回. 原初不需要它, 只裝在伺服器上. 原始碼與設定見 [high-speed-chunk-guard](https://github.com/YuYue71/high-speed-chunk-guard).
+**伺服器選用 High Speed Chunk Guard**. 給允許高速飛行的伺服器使用的伺服器模組, 和原初在同一個 Release 發布: 玩家飛得太快時伺服器暫停跟隨, 不在沿路載入區塊, 慢下來後再放回. 原初不需要它, 只裝在伺服器上. 原初在別人的伺服器上限速一倍音速 (每秒 314 格); 伺服器用它的 `client-speed-limit` 開放速度後 (1.1.0 起), 原初 4.2.0 以上會改用開放的上限. 原始碼與設定見 [high-speed-chunk-guard](https://github.com/YuYue71/high-speed-chunk-guard).
 
 ## 安裝
 
