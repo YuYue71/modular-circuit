@@ -38,4 +38,12 @@ public interface OrigoHost {
 
     /** Runs run when the client leaves a world or server, after Origo cleared its own state. */
     void onDisconnect(Runnable run);
+
+    /**
+     * Shows Origo's balance values (settings marked Setting.balance(): speeds, strengths, multipliers) while this
+     * add-on is installed, each tagged with label after its name in the settings screen. Without such an add-on the
+     * features run on those values' defaults, and the values saved meanwhile stay in the file for its return.
+     * Call during register, before the configuration loads; the first label wins.
+     */
+    void unlockTuning(String label);
 }

@@ -13,7 +13,7 @@ Implement one interface in `tw.yuyue.origo.api` and register a single instance b
 
 Use unique stable lower-case ASCII IDs with digits and underscores. The settings screen has five built-in tabs: Visuals, Assist, Vanilla fixes, Tools and General, followed by any tab an add-on adds. Built-in features are placed by gui/Catalog. A feature not listed there is placed by its category(): visual goes to Visuals and tools to Tools. For fixes, features and any other category, subcategory() decides first: display goes to Visuals; building, inventory, player, combat and movement go to Assist. Without a matching subcategory, fixes go to Vanilla fixes, features to Assist and everything else to General. Search covers every tab. defaultKey() uses MaLiLib keyboard names, e.g. Y,C. Leave it empty for no binding. requiresWorld() defaults to false. Override it when keeping world-specific data.
 
-Return the same Setting instances from settings(). Factories include bool, integer, millis, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
+Return the same Setting instances from settings(). Factories include bool, integer, millis, decimal, color, string and choice. Colors use #RRGGBB or #RRGGBBAA. step(value) gives a number setting a fixed slider step, such as 0.01 for two decimals. Read get() during callbacks. The menu persists edits automatically. Avoid registering independent listeners that bypass suspension. Run callbacks on the client thread, keep them short and make cleanup safe after partial initialization. Runtime errors in continuous callbacks disable that feature.
 
 ## Add-on mods
 
@@ -25,8 +25,11 @@ A separate Fabric mod can add features without changing Origo. List a class impl
 | tab(id, order) | Add a tab after the built-in ones. Its title is the translation `mc.category.<id>`, which the add-on ships. order lists feature IDs in runs, drawn with a small gap between runs. |
 | withhold(test) | Hold features back while test answers true: they pause, their keys do nothing and they leave the menu, its search and the quick panels, while their switches, settings and keys stay. Call regate() after what test answers changes. |
 | onTick, onDisconnect | Run the add-on's own bookkeeping every client tick, and when the client leaves a world or server. |
+| unlockTuning(label) | Show Origo's balance values (speeds, strengths, multipliers) while the add-on is installed, each with label as a small tag after its name. Without such an add-on, features run on those values' defaults, and values saved earlier stay in the config file. |
 
 An add-on that fails in register is logged and skipped; Origo starts without it.
+
+A built-in feature marks a balance value with `Setting.balance()` and returns its settings through `core.Tuning.visible(list)`. While no add-on has unlocked tuning, those values are left out of the list, so they are never loaded or shown and keep their defaults.
 
 ## Timing settings
 

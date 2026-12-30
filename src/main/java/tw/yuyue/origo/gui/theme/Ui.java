@@ -151,10 +151,20 @@ public final class Ui {
         final DoubleConsumer set;
         final double min, max;
         final int decimals;
+        /** Fixed step for knob positions and scroll notches, NaN for the default (about a hundredth of the range). */
+        final double step;
         boolean dragging;
         public Slider(DoubleSupplier get, DoubleConsumer set, double min, double max, int decimals) {
-            this.get = get; this.set = set; this.min = min; this.max = max; this.decimals = decimals;
+            this(get, set, min, max, decimals, Double.NaN);
+        }
+        public Slider(DoubleSupplier get, DoubleConsumer set, double min, double max, int decimals, double step) {
+            this.get = get; this.set = set; this.min = min; this.max = max; this.decimals = decimals; this.step = step;
             h = 12;
+        }
+        /** Rounds to the decimals shown, so sums of steps do not leave float noise in the saved text. */
+        private double round(double v) {
+            double scale = Math.pow(10, decimals);
+            return Math.round(v * scale) / scale;
         }
         /** Wide ranges map the knob on a log scale so small values stay reachable. */
         private boolean log() { return min >= 0 && max - min > 2000; }
@@ -166,9 +176,8 @@ public final class Ui {
         private double value(double f) {
             f = Math.max(0, Math.min(1, f));
             double v = log() ? min + Math.expm1(f * Math.log1p(max - min)) : min + f * (max - min);
-            double scale = Math.pow(10, decimals);
-            v = Math.round(v * scale) / scale;
-            return Math.max(min, Math.min(max, v));
+            if (step > 0) v = min + Math.round((v - min) / step) * step;
+            return Math.max(min, Math.min(max, round(v)));
         }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             boolean hover = enabled && (over(mx, my) || dragging);
@@ -192,8 +201,9 @@ public final class Ui {
         @Override public void release() { dragging = false; }
         @Override public boolean scroll(double amount) {
             if (!enabled || amount == 0) return false;
-            double unit = decimals == 0 ? Math.max(1, Math.round((max - min) / 100)) : Math.pow(10, -decimals) * Math.max(1, Math.round((max - min) * Math.pow(10, decimals) / 100));
-            set.accept(Math.max(min, Math.min(max, get.getAsDouble() + (amount > 0 ? unit : -unit))));
+            double unit = step > 0 ? step : decimals == 0 ? Math.max(1, Math.round((max - min) / 100)) : Math.pow(10, -decimals) * Math.max(1, Math.round((max - min) * Math.pow(10, decimals) / 100));
+            double next = get.getAsDouble() + (amount > 0 ? unit : -unit);
+            set.accept(Math.max(min, Math.min(max, step > 0 ? round(next) : next)));
             return true;
         }
     }

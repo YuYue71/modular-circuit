@@ -263,6 +263,7 @@ public final class Origo implements ClientModInitializer, IKeybindProvider {
             public void regate() { manager.regate(); }
             public void onTick(java.util.function.Consumer<MinecraftClient> tick) { addonTicks.add(java.util.Objects.requireNonNull(tick)); }
             public void onDisconnect(Runnable run) { addonDisconnects.add(java.util.Objects.requireNonNull(run)); }
+            public void unlockTuning(String label) { tw.yuyue.origo.core.Tuning.unlock(label); }
         };
         for (var container : FabricLoader.getInstance().getEntrypointContainers("origo", OrigoAddon.class)) {
             try { container.getEntrypoint().register(host); }

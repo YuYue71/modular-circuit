@@ -6,9 +6,11 @@ import java.util.function.Predicate;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.Text;
 import tw.yuyue.origo.api.*;
 import tw.yuyue.origo.core.FeatureManager;
+import tw.yuyue.origo.core.Tuning;
 import tw.yuyue.origo.gui.theme.Theme;
 import tw.yuyue.origo.gui.theme.Theme.Icon;
 import tw.yuyue.origo.gui.theme.Ui.*;
@@ -61,6 +63,30 @@ final class SettingRows {
 
     /** Small square marking a value changed from its default. */
     static void dot(DrawContext ctx, int x, int y) { ctx.fill(x, y, x + 2, y + 2, Theme.markAt(x, y)); }
+
+    /** Text scale and height of the tag pill: smaller than a caption, so it reads as a label of it. */
+    private static final float PILL_SCALE = .75f;
+    private static final int PILL_H = 9;
+
+    /** Width of the tag pill for text, its padding included. */
+    static int pillWidth(String text) { return Math.round(Theme.font().getWidth(text) * PILL_SCALE) + 8; }
+
+    /**
+     * A small grey capsule with text, its top left at x, y: the add-on tag after a balance value's name (user
+     * decision 2026-12-30). The round ends are three stacked fills, which at 9 px reads as an oval.
+     */
+    static void pill(DrawContext ctx, String text, int x, int y) {
+        int w = pillWidth(text), fill = Theme.EDGE;
+        ctx.fill(x + 3, y, x + w - 3, y + PILL_H, fill);
+        ctx.fill(x + 1, y + 1, x + w - 1, y + PILL_H - 1, fill);
+        ctx.fill(x, y + 3, x + w, y + PILL_H - 3, fill);
+        var m = ctx.getMatrices();
+        m.push();
+        m.translate(x + 4, y + 2, 0);
+        m.scale(PILL_SCALE, PILL_SCALE, 1);
+        ctx.drawText(Theme.font(), text, 0, 0, Theme.MUTED, false);
+        m.pop();
+    }
 
     static final class ActionLine extends Line {
         final Text label, action;
@@ -249,12 +275,16 @@ final class SettingRows {
                 case INTEGER, DOUBLE -> {
                     boolean integer = s.type() == Setting.Type.INTEGER;
                     double span = s.max() - s.min();
-                    int decimals = integer ? 0 : span <= .5 ? 3 : span <= 10 ? 2 : 1;
+                    double step = s.step();
+                    boolean stepped = step > 0 && Double.isFinite(step);
+                    // A declared step sets the decimals (0.01: two); else they follow the span.
+                    int decimals = stepped ? Math.max(0, (int) Math.ceil(-Math.log10(step) - 1e-9))
+                            : integer ? 0 : span <= .5 ? 3 : span <= 10 ? 2 : 1;
                     if (!Double.isNaN(s.min())) {
                         nodes.add(new Slider(() -> ((Number) s.get()).doubleValue(), v -> {
                             set(integer ? Long.toString(Math.round(v)) : number(v));
                             syncField();
-                        }, s.min(), s.max(), decimals));
+                        }, s.min(), s.max(), decimals, stepped ? step : Double.NaN));
                     }
                     if (panel) {
                         // No field on the panel (it must not take the movement keys): the value is shown instead.
@@ -356,7 +386,10 @@ final class SettingRows {
         @Override void paint(DrawContext ctx, int x, int y, int w, int mx, int my) {
             // The caption ends 4 px before the first control beside it, leaving room for the modified dot.
             int edge = !stacked ? nodes.get(0).x - 4 : value != null ? value.x - 4 : x + w - 6;
-            int limit = edge - x - 10;
+            // A balance value an add-on unlocked carries the add-on's name as a pill after the caption, which yields room.
+            String tag = s.isBalance() ? Tuning.label() : "";
+            int tagWidth = tag.isEmpty() ? 0 : pillWidth(tag) + 7;
+            int limit = edge - x - 10 - tagWidth;
             // Labels and widths are stable while scrolling; values and modified flags are live.
             if (lastLimit != limit) {
                 shown = Theme.fit(caption, limit);
@@ -366,6 +399,7 @@ final class SettingRows {
             Theme.text(ctx, shown, x + 6, y + 4, Theme.MUTED);
             // Changed from default: a small dot in the mark colour instead of recoloring the whole label.
             if (s.modified()) dot(ctx, x + 9 + captionWidth, y + 7);
+            if (!tag.isEmpty()) pill(ctx, tag, x + 13 + captionWidth, y + 3);
         }
 
         @Override List<Text> tip(int mx, int my) {
@@ -374,6 +408,9 @@ final class SettingRows {
             if (tooltip != null) return tooltip;
             var out = new ArrayList<Text>();
             out.add(label(f, s));
+            // Optional explanation for a setting whose label alone misleads; the tooltip wraps long lines.
+            String hint = "mc.feature." + f.id() + "." + s.id() + ".hint";
+            if (I18n.hasTranslation(hint)) out.add(Text.translatable(hint));
             if (locked) out.add(reason);
             // Numbers carry the setting's unit (2.0 timing settings: ms), since range and default are bare values.
             String unit = s.unit().isEmpty() ? "" : " " + s.unit();

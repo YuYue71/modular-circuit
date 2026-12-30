@@ -19,7 +19,8 @@ import tw.yuyue.origo.api.*;
 import tw.yuyue.origoblack.play.*;
 
 /**
- * OrigoBlack, the optional add-on of Origo: its features, its tab and the permission restriction that guards them.
+ * OrigoBlack, the optional add-on of Origo: its features, its tab, the permission restriction that guards them, and the
+ * unlock of Origo's balance values (user decision 2026-12-30: tuned only with this add-on, defaults without it).
  * The restriction (user decision, 4.0.0): while it is on, the add-on's features are
  * held back below permission level 2 (the level of commands such as /gamemode); anyone may turn it off or on again
  * with /origo restrict off|on, and the choice is kept in config/origo/origoblack.json. It starts on.
@@ -69,6 +70,8 @@ public final class OrigoBlack implements OrigoAddon {
         ClientTimer.register(r);
         HostPerks.install();
         host.tab(TAB, ORDER);
+        // Origo's balance values (such as the firework boost of the Elytra experience) are tuned only with this add-on.
+        host.unlockTuning("OrigoBlack");
         host.withhold(f -> restricted && !permitted && ours.contains(f));
         host.onTick(this::tick);
         host.onDisconnect(Safety::reset);

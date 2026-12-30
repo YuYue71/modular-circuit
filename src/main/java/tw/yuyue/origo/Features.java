@@ -38,6 +38,7 @@ final class Features {
         tw.yuyue.origo.play.SiteWork.register(registrar);
         tw.yuyue.origo.play.Routine.register(registrar);
         tw.yuyue.origo.play.Freecam.register(registrar);
+        tw.yuyue.origo.flight.ElytraExperience.register(registrar);
         tw.yuyue.origo.visual.ContainerSearchView.register(registrar);
         tw.yuyue.origo.editor.BlockDataEditor.register(registrar);
         tw.yuyue.origo.editor.EntityDataEditor.register(registrar);
