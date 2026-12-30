@@ -492,6 +492,38 @@ public final class FeatureManager implements FeatureRegistrar {
     }
 
     /**
+     * 4.1.0 saved the Elytra experience's firework gain per flight duration (boost_small, boost_medium, boost_large;
+     * shown only with an add-on that unlocks tuning); later versions keep a base and a ratio per level (user request
+     * 2026-12-31). The base is the duration 1 gain and the ratio how much more duration 2 gave, so evenly growing
+     * values such as 3.4, 6.8 and 13.6 carry over exactly; duration 3 is then derived, not kept. Values still at the
+     * old defaults (10, 16, 22) are left to the new defaults (1.33 and 73%: 1.33, 2.3, 4), and boost_percent still at
+     * its old default 0.28 is dropped too, since the save writes every value and the new gains are tuned with the new
+     * bonus factor 2.44 (0.28 with them would add about 1% a firework); a key missing or not a finite number reads as its
+     * old default. The old gain keys stay in the file.
+     */
+    private void migrateFireworkGain(JsonObject entries) {
+        if (!registry.containsKey("elytra_experience") || !(entries.get("elytra_experience") instanceof JsonObject e)
+                || !(e.get("settings") instanceof JsonObject settings)
+                || settings.has("boost_base") || settings.has("boost_ratio")) return;
+        double small = gain(settings, "boost_small", 10), medium = gain(settings, "boost_medium", 16),
+                large = gain(settings, "boost_large", 22);
+        if (small == 10 && medium == 16 && large == 22) {
+            Double percent = number(settings, "boost_percent");
+            if (percent != null && percent == 0.28) settings.remove("boost_percent");
+            return;
+        }
+        settings.addProperty("boost_base", Math.max(0, Math.min(200, small)));
+        // With a zero duration 1 gain no ratio fits; the ratio keeps its default and the base its zero.
+        if (small > 0) settings.addProperty("boost_ratio", Math.max(0, Math.min(1000, (medium / small - 1) * 100)));
+    }
+
+    /** A saved firework gain of 4.1.0, or the default it had when the key is missing or not a finite number. */
+    private static double gain(JsonObject settings, String key, double fallback) {
+        Double v = number(settings, key);
+        return v != null && Double.isFinite(v) ? v : fallback;
+    }
+
+    /**
      * Speed Mine's boost used to include skipping the 5 tick pause between blocks; the pause is now its own
      * break_cooldown_ms (default 0). A saved boost of false meant the vanilla pause, so it becomes 250 ms.
      */
@@ -571,6 +603,7 @@ public final class FeatureManager implements FeatureRegistrar {
         migrateOrder(entries);
         migrateBowSpam(entries);
         migrateBreakCooldown(entries);
+        migrateFireworkGain(entries);
         // Old versions serialized the default cap even when the user never edited it.
         if (registry.containsKey("selective_render") && !entries.has("selective_render")
                 && entries.get("signal_path") instanceof JsonObject path

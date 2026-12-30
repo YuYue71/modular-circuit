@@ -55,22 +55,33 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<String> mouseX = choice("mouse_x", "turn", "turn", "roll");
     private final Setting<Boolean> bankRoll = bool("bank_roll", true);
     private final Setting<Boolean> fireworkBoost = bool("firework_boost", true);
-    private final Setting<Double> boostSmall = decimal("boost_small", 10, 0, 200).balance();
-    private final Setting<Double> boostMedium = decimal("boost_medium", 16, 0, 200).balance();
-    private final Setting<Double> boostLarge = decimal("boost_large", 22, 0, 200).balance();
-    private final Setting<Double> boostPercent = decimal("boost_percent", .28, 0, 10).balance();
-    private final Setting<Double> boostHold = decimal("boost_hold", 3, 0, 30).balance();
-    private final Setting<Double> boostFade = decimal("boost_fade", 5, 0, 30).balance();
-    private final Setting<Boolean> loadLimit = bool("load_limit", true);
+    // The gain of a firework: a base for flight duration 1, times (1 + ratio) per level more (user request
+    // 2026-12-31; it was a gain each for durations 1, 2 and 3, boost_small, boost_medium and boost_large, which
+    // FeatureManager.migrateFireworkGain turns into these). Defaults (user request 2026-12-31, a drawn curve for
+    // servers: slow start, then faster than vanilla, up to 300 blocks per second): 1.33 and 73% give 1.33, 2.3 and 4,
+    // so duration 3 is 3 times duration 1, as it takes 3 times the gunpowder; with boost_percent 2.44 a duration 3
+    // firework adds about a tenth of the speed, and 17 of them (38 s) reach 300 blocks per second.
+    // Defaults from here on that differ from 4.1.0 are the user's own settings of 2026-12-31 (user request: their
+    // settings as the release defaults), except server_cap, kept at Mach 1 (user decision the same day: unlimited
+    // would run into the server's movement check). A config saved by 4.1.0 holds every value, so it keeps the old
+    // ones until the player resets the feature.
+    private final Setting<Double> boostBase = decimal("boost_base", 1.33, 0, 200).balance();
+    private final Setting<Double> boostRatio = decimal("boost_ratio", 73, 0, 1000).balance();
+    private final Setting<Double> boostPercent = decimal("boost_percent", 2.44, 0, 10).balance();
+    private final Setting<Double> boostHold = decimal("boost_hold", 2.4, 0, 30).balance();
+    private final Setting<Double> boostFade = decimal("boost_fade", 4.6, 0, 30).balance();
+    // Off by default (user decision 2026-12-31). Risk: without it a fast flight in singleplayer where the cruise
+    // cannot run (the Nether, or below cruise_mach) leaves the integrated server far behind; the usage text says so.
+    private final Setting<Boolean> loadLimit = bool("load_limit", false);
     private final Setting<Boolean> cruise = bool("cruise", true);
-    private final Setting<Double> cruiseMach = decimal("cruise_mach", 3, 1.5, 50);
+    private final Setting<Double> cruiseMach = decimal("cruise_mach", 2, 1.5, 50);
     private final Setting<Boolean> sneakBrake = bool("sneak_brake", true);
     // Pitch lock (user decision 2026-12-30): the angle as F3 shows it, and the auto lock from a Mach number.
     private final Setting<Double> pitchLockAngle = decimal("pitch_lock_angle", 0, -90, 90).step(0.1);
     private final Setting<Boolean> pitchLockAuto = bool("pitch_lock_auto", false);
-    private final Setting<Double> pitchLockMach = decimal("pitch_lock_mach", 3, 0.1, 30_000);
+    private final Setting<Double> pitchLockMach = decimal("pitch_lock_mach", 6, 0.1, 30_000);
     private final Setting<Boolean> speedCap = bool("speed_cap", false);
-    private final Setting<Double> capSpeed = decimal("cap_speed", 1_000_000, 30, 30_000_000);
+    private final Setting<Double> capSpeed = decimal("cap_speed", 3_000_000, 30, 30_000_000);
     private final Setting<Double> serverCap = decimal("server_cap", 1, 0, 1000).balance();
     private final Setting<Boolean> elytraEffects = bool("elytra_effects", true);
     private final Setting<Boolean> sound = bool("sound", true);
@@ -83,7 +94,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<Boolean> trailColor = bool("trail_color", true).in("appearance");
     // The trail from Mach 8228 (user request 2026-12-30): the rainbow as before, or the blue lightning.
     private final Setting<String> topTrail = choice("top_trail", "lightning", "rainbow", "lightning").in("appearance");
-    private final Setting<Double> trailGlow = decimal("trail_glow", 0.28, 0, 2).in("appearance");
+    private final Setting<Double> trailGlow = decimal("trail_glow", 0.18, 0, 2).in("appearance");
     private final Setting<Boolean> heatHaze = bool("heat_haze", true).in("appearance");
     private final Setting<Boolean> vaporCone = bool("vapor_cone", true).in("appearance");
     private final Setting<Boolean> machDiamonds = bool("mach_diamonds", true).in("appearance");
@@ -92,17 +103,17 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<Boolean> sonicBoom = bool("sonic_boom", true).in("appearance");
     private final Setting<Boolean> boomScreen = bool("boom_screen", true).in("appearance");
     private final Setting<Boolean> boomSlowmo = bool("boom_slowmo", true).in("appearance");
-    private final Setting<Double> boomIntensity = decimal("boom_intensity", 0.42, 0, 5).in("appearance");
-    private final Setting<Double> speedFov = decimal("speed_fov", 1.56, 0, 5).in("appearance");
+    private final Setting<Double> boomIntensity = decimal("boom_intensity", 2.55, 0, 5).in("appearance");
+    private final Setting<Double> speedFov = decimal("speed_fov", 3.26, 0, 5).in("appearance");
     private final Setting<Boolean> fisheye = bool("fisheye", true).in("appearance");
-    private final Setting<Double> fisheyeStrength = decimal("fisheye_strength", 2.64, 0, 5).in("appearance");
-    private final Setting<Double> radialBlur = decimal("radial_blur", 1.2, 0, 2).in("appearance");
-    private final Setting<Double> spaceCollapse = decimal("space_collapse", 0.52, 0, 2).in("appearance");
+    private final Setting<Double> fisheyeStrength = decimal("fisheye_strength", 3.24, 0, 5).in("appearance");
+    private final Setting<Double> radialBlur = decimal("radial_blur", 0.88, 0, 2).in("appearance");
+    private final Setting<Double> spaceCollapse = decimal("space_collapse", 1.24, 0, 2).in("appearance");
     // Down to 0.1 in steps of 0.01 (user request 2026-12-30: a lower floor, two decimals).
     private final Setting<Double> collapseRange = decimal("collapse_range", 0.1, 0.1, 3).step(0.01).in("appearance");
-    private final Setting<Double> speedLines = decimal("speed_lines", 1.8, 0, 2).in("appearance");
+    private final Setting<Double> speedLines = decimal("speed_lines", 1.68, 0, 2).in("appearance");
     private final Setting<Boolean> gVision = bool("g_vision", true).in("appearance");
-    private final Setting<Double> boostKick = decimal("boost_kick", 0.12, 0, 2).in("appearance");
+    private final Setting<Double> boostKick = decimal("boost_kick", 0.05, 0, 2).in("appearance");
     private final Setting<Double> hudScale = decimal("hud_scale", 1, .6, 1.5).in("appearance");
     private final Setting<Double> hudOpacity = decimal("hud_opacity", .9, .25, 1).in("appearance");
     private final Setting<Boolean> hudHorizon = bool("hud_horizon", true).in("appearance");
@@ -112,11 +123,11 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<Boolean> hudAltitude = bool("hud_altitude", true).in("appearance");
     // Advanced
     private final Setting<Double> machSpeed = decimal("mach_speed", 314, 50, 2000).advanced();
-    private final Setting<Double> cameraDistance = decimal("camera_distance", 6, 3, 24).advanced();
-    private final Setting<Double> cameraExtra = decimal("camera_extra", 12.8, 0, 20).advanced();
+    private final Setting<Double> cameraDistance = decimal("camera_distance", 8, 3, 24).advanced();
+    private final Setting<Double> cameraExtra = decimal("camera_extra", 9, 0, 20).advanced();
     private final Setting<Double> cameraMax = decimal("camera_max", 64, 4, 64).advanced();
     private final Setting<Integer> rollSpeed = integer("roll_speed", 135, 30, 360).advanced();
-    private final Setting<Boolean> autoLevel = bool("auto_level", false).advanced();
+    private final Setting<Boolean> autoLevel = bool("auto_level", true).advanced();
     private final Setting<Double> rollSensitivity = decimal("roll_sensitivity", 1, .2, 3).advanced();
     private final Setting<Double> pitchSensitivity = decimal("pitch_sensitivity", 1, .2, 3).advanced();
     private final Setting<Double> turnSensitivity = decimal("turn_sensitivity", 1, .2, 3).advanced();
@@ -190,8 +201,8 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     public String category() { return "visual"; }
     public boolean requiresWorld() { return true; }
     /** Every setting in screen order; settings() leaves the balance values out while tuning is locked. */
-    private final List<Setting<?>> all = List.of(barrelRoll, mouseX, bankRoll, fireworkBoost, boostSmall, boostMedium,
-            boostLarge, boostPercent, boostHold, boostFade, loadLimit, cruise, cruiseMach, sneakBrake, pitchLockAngle,
+    private final List<Setting<?>> all = List.of(barrelRoll, mouseX, bankRoll, fireworkBoost, boostBase, boostRatio,
+            boostPercent, boostHold, boostFade, loadLimit, cruise, cruiseMach, sneakBrake, pitchLockAngle,
             pitchLockAuto, pitchLockMach, speedCap, capSpeed, serverCap, elytraEffects, sound, observerSound, hud,
             dynamicCamera, plume, contrails, trailColor, topTrail, trailGlow, heatHaze,
             vaporCone, machDiamonds, machCone, plasma, sonicBoom, boomScreen, boomSlowmo, boomIntensity, speedFov,
@@ -258,9 +269,8 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         c.enableBankingRoll = bankRoll.get();
         c.fireworkBoost = fireworkBoost.get();
         // Balance values left out of settings() were never loaded, so they hold their defaults here.
-        c.boostSmall = boostSmall.get();
-        c.boostMedium = boostMedium.get();
-        c.boostLarge = boostLarge.get();
+        c.boostBase = boostBase.get();
+        c.boostRatio = boostRatio.get();
         c.boostPercent = boostPercent.get();
         c.boostHoldSeconds = boostHold.get();
         c.boostFadeSeconds = boostFade.get();

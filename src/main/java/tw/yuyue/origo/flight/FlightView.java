@@ -157,7 +157,8 @@ public final class FlightView {
      * with the boost setting off too, as the push is still a firework's.
      */
     public static void fireworkKick(int flight) {
-        if (!ElytraExperience.on()) return;
+        // Below level 0 vanilla's rocket burns out almost at once and FireworkBoost adds nothing, so no kick either.
+        if (!ElytraExperience.on() || flight < 0) return;
         kick = Math.min(KICK_MAX, kick + 0.8f + 0.2f * MathHelper.clamp(flight, 1, 3));
     }
 
