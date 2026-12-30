@@ -72,6 +72,7 @@ public final class Catalog {
                 List.of("command_keys", "command_wheel"),
                 List.of("auto_reconnect", "anti_afk"),
                 List.of("tick_monitor", "connection_diag", "perf_monitor"),
+                List.of("elytra_experience"),
                 List.of("overlay_style")));
     }
 

@@ -1,3 +1,14 @@
+# 4.1.0
+
+- Add Elytra experience, in the General tab: effects, camera, a flight HUD and sounds for elytra and riptide flight. It brings a jet plume and wingtip contrails, a vapor cone near the speed of sound, Mach diamonds, a sonic boom with shockwave rings and a screen ripple, a shock wave standing in front of you past Mach 1, heat haze and, from Mach 6, a plasma glow; the trails glow and change color with Mach. The view widens with speed, with fisheye, radial blur and speed lines, and the third person camera pulls back. You see the effects on other flying players too.
+- Flight controls: 360 degree barrel roll flight (W and S pitch, A and D roll, so loops and inverted flight work), or aircraft controls with the mouse rolling the body; free look, camera distance keys, and a pitch lock that holds the up and down angle of your view while gliding.
+- Stacking firework boost: each firework adds speed on top of the speed you have, so fireworks used one after another keep stacking. On a multiplayer server your speed stays under what the server accepts, and Speed limit sets a limit of your own. In singleplayer, Limit speed to map loading keeps the game from stuttering, Hyperspeed cruise (singleplayer and LAN host only) stops the built-in server from loading the map past Mach 3, and holding sneak brakes.
+- Flight sounds replace the vanilla elytra wind: quiet at take-off, louder the faster, and past the speed of sound a shriek that climbs with speed. Onlooker sounds give other flyers a Doppler shift and booms that arrive late.
+- Every part has its own switch or strength in the feature's settings, and the feature starts off like the others. With Riptide MACH installed it stays off, so the effects are not doubled.
+- For servers that allow very fast flight: High Speed Chunk Guard, a server mod released with this version, stops following a player who flies too fast, so the server loads no chunks along the way. Origo does not need it. See [high-speed-chunk-guard](https://github.com/YuYue71/high-speed-chunk-guard).
+- For developers: `Setting.step(value)` gives a number setting a fixed slider step, and a setting can have an extra tooltip line under the translation key `mc.feature.<id>.<setting>.hint`. See [the API](docs/feature-api.md).
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.0.1
 
 - OrigoBlack's tab is titled OrigoBlack in every language.

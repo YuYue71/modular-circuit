@@ -1,0 +1,9 @@
+{
+  "flight_wind": { "sounds": [ { "name": "origo:flight/wind", "stream": false } ] },
+  "flight_jet": { "sounds": [ { "name": "origo:flight/jet", "stream": false } ] },
+  "flight_supersonic": { "sounds": [ { "name": "origo:flight/supersonic", "stream": false } ] },
+  "flight_transonic": { "sounds": [ { "name": "origo:flight/transonic", "stream": false } ] },
+  "flight_sonic_boom": { "sounds": [ { "name": "origo:flight/sonic_boom", "stream": false } ] },
+  "flight_tear": { "sounds": [ { "name": "origo:flight/tear", "stream": false } ] },
+  "flight_tear_high": { "sounds": [ { "name": "origo:flight/tear_high", "stream": false } ] }
+}

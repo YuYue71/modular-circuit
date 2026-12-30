@@ -26,13 +26,15 @@
 | 輔助功能 | 搭建時少做重複操作, 也有日常小工具: 連鎖挖掘, 防生怪鋪設, 液體填充, 自動釣魚, 音符盒演奏 (文字樂譜, NBS 與 MIDI), 翻箱倒櫃 (標出裝有指定物品的容器) 與靈魂出竅 |
 | 原版修正 | 修正原版的小麻煩: 互動防誤觸, 方塊同步校驗, Boss 血條合併, 音效過濾與伽瑪值覆寫 |
 | 輔助工具 | 動手前先算好, 測試時量清楚: 紅石示波器與事件時間軸, 優先級排列, 進制與位元, 時脈頻率, 容器訊號, 珍珠炮, 訊號編碼, 比較器鏈與邏輯化簡 |
-| 通用功能 | 指令巨集與指令輪盤 (常用的測試指令可綁成快捷鍵或放進輪盤), 快捷面板, 自動重連, TPS 與效能監視 |
+| 通用功能 | 指令巨集與指令輪盤 (常用的測試指令可綁成快捷鍵或放進輪盤), 快捷面板, 自動重連, TPS 與效能監視, 鞘翅體驗強化 (鞘翅與激流飛行的特效, 鏡頭, 儀表與音效) |
 
 - 每個功能在遊戲內都附有說明與用法.
 - 介面跟隨遊戲語言, 提供繁體中文, 簡體中文與英文.
 - 想加入自己的功能, 可從 [新增功能教學](docs/adding-a-feature.md) 與 [API](docs/feature-api.md) 開始.
 
 **選用擴充 OrigoBlack**. 另外提供的附加模組, 和原初在同一個 Release 發布, 不裝也不影響原初. 要使用時, 把同版本的 OrigoBlack JAR 和原初一起放進 `mods`. 預設權限等級 2 以上才會顯示它的分頁; 輸入 `/origo restrict off` 解除這項限制, `/origo restrict on` 恢復, `/origo restrict` 查看目前狀態. 請只在自己或允許的伺服器使用.
+
+**伺服器選用 High Speed Chunk Guard**. 給允許高速飛行的伺服器使用的伺服器模組, 和原初在同一個 Release 發布: 玩家飛得太快時伺服器暫停跟隨, 不在沿路載入區塊, 慢下來後再放回. 原初不需要它, 只裝在伺服器上. 原始碼與設定見 [high-speed-chunk-guard](https://github.com/YuYue71/high-speed-chunk-guard).
 
 ### 安裝
 
@@ -84,13 +86,15 @@ Features sit in five tabs. All start off: turn on what you need, and give any of
 | Assist | Cuts repetitive work while you build, plus everyday helpers: vein miner, spawn proofer, liquid filler, auto fish, notebot (text songs, NBS and MIDI), Rummage (marks containers holding the items you want) and Freecam |
 | Vanilla fixes | Smooths small vanilla annoyances: interaction guard, block sync, boss bar stacking, sound filter and gamma override |
 | Tools | Work it out before you build and measure it while you test: redstone scope with an event timeline, priority permutations, base and bitwise, clock frequency, container signal, pearl cannon, signal encoder, comparator chain and logic minimizer |
-| General | Command macros and the command wheel (put the test commands you use often on a key or the wheel), quick panels, auto reconnect, tick and performance monitors |
+| General | Command macros and the command wheel (put the test commands you use often on a key or the wheel), quick panels, auto reconnect, tick and performance monitors, Elytra experience (effects, camera, HUD and sounds for elytra and riptide flight) |
 
 - Every feature has its description and instructions in game.
 - The interface follows the game's language, with Traditional Chinese, Simplified Chinese and English.
 - To add your own features, start with the [worked example](docs/adding-a-feature.md) and the [API](docs/feature-api.md).
 
 **OrigoBlack, an optional add-on**. A separate mod released with Origo in the same release; Origo works the same without it. To use it, put the OrigoBlack JAR of the same version in `mods` next to Origo. By default its tab shows only at permission level 2 or higher; run `/origo restrict off` to lift that, `/origo restrict on` to bring it back and `/origo restrict` to see the current state. Use it only on your own servers or where it is allowed.
+
+**High Speed Chunk Guard, an optional server mod**. For servers that allow very fast flight, released with Origo in the same release: while a player flies too fast the server stops following them and loads no chunks along the way, then puts them back once they slow down. Origo does not need it; it goes on the server only. Source and settings: [high-speed-chunk-guard](https://github.com/YuYue71/high-speed-chunk-guard).
 
 ### Installation
 

@@ -32,6 +32,7 @@ Repo 不含單元測試; 驗證靠建置與遊戲內實測, 維護者合併前�
 | `play/` | 輔助操作功能; `Act` (點擊與放置的共用規則), `Pace` (毫秒排程), `LocalServer` (整合伺服器查詢) |
 | `sequence/` | 操作錄製與回放 |
 | `control/` | `Control`: 自動化宣告要寫入的輸入, 玩家手動操作優先 |
+| `flight/` | 鞘翅體驗強化: 飛行特效, 鏡頭, 儀表, 音效, 360 度翻滾與煙火疊加加速 |
 | `mixin/`, `net/` | Mixin 與 mixin 讀取的掛鉤, 清單在 `src/main/resources/origo.mixins.json` |
 
 - 語言檔: `src/main/resources/assets/origo/lang/` (en_us, zh_tw, zh_cn)

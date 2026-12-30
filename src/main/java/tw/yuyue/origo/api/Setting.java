@@ -26,6 +26,8 @@ public final class Setting<T> {
     private T value;
     /** Inclusive range of numeric settings, NaN otherwise. */
     private double min = Double.NaN, max = Double.NaN;
+    /** Slider step of a numeric setting, NaN for the default (about a hundredth of the range). */
+    private double step = Double.NaN;
     /** Settings screen section: general, appearance or advanced. Empty means inferred from the id. */
     private String section = "";
     /**
@@ -36,6 +38,8 @@ public final class Setting<T> {
     private final Map<String, UnaryOperator<String>> aliases = new LinkedHashMap<>();
     /** Display unit appended by the settings screen, empty for none. */
     private String unit = "";
+    /** A balance value that only an add-on's tuning unlock shows (balance()). */
+    private boolean tuning;
 
     private Setting(String id, Type type, T initial, List<String> choices,
                     Function<String, T> decode, Predicate<T> valid) {
@@ -60,8 +64,11 @@ public final class Setting<T> {
     public T initial() { return initial; }
     public double min() { return min; }
     public double max() { return max; }
+    public double step() { return step; }
     public List<String> aliases() { return List.copyOf(aliases.keySet()); }
     public String unit() { return unit; }
+    /** Whether this is a balance value shown only while an add-on unlocks tuning (OrigoHost.unlockTuning). */
+    public boolean isBalance() { return tuning; }
     /** Converts text saved under the given alias into the current unit; plain renames and unknown ids pass it through. */
     public String legacy(String alias, String old) { return aliases.getOrDefault(alias, UnaryOperator.identity()).apply(old); }
 
@@ -69,6 +76,16 @@ public final class Setting<T> {
     public Setting<T> in(String name) { section = name; return this; }
     /** Marks an advanced option, collapsed by default in the settings screen. */
     public Setting<T> advanced() { return in("advanced"); }
+    /**
+     * Slider step of a numeric setting: the knob snaps to it and each scroll notch moves by it, and the shown value
+     * keeps as many decimals. Typed values are not rounded to it.
+     */
+    public Setting<T> step(double step) { this.step = step; return this; }
+    /**
+     * Marks a balance value (a speed, a strength, a multiplier). The feature lists it in settings() only while an
+     * add-on unlocks tuning (core.Tuning.visible); otherwise it is never loaded and the feature runs on initial().
+     */
+    public Setting<T> balance() { tuning = true; return this; }
     /** Old saved ids of the same value in the same unit, read when the current id is missing. */
     public Setting<T> was(String... ids) {
         for (String old : ids) aliases.put(old, UnaryOperator.identity());

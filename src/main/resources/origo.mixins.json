@@ -8,7 +8,10 @@
     "BossBarMixin", "TextProtectMixin", "HandledScreenAccessor", "CreativeSlotAccessor",
     "TextFieldWidgetAccessor", "KeyboardCharMixin", "ThemedWidgetMixin", "ThemedFieldMixin", "WorldChangeMixin", "LedgeMixin",
     "InteractionAccessor", "ClientAccessor", "BuildHooksMixin", "UseMixin", "SignEditAccessor", "BookEditAccessor", "EditBoxAccessor", "ScrollAccessor", "BobberAccessor",
-    "PortalScreenMixin", "TimeUpdateMixin", "DisconnectScreenMixin", "MiningHooksMixin", "MiningInputMixin", "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor", "FreecamCameraMixin", "FreecamRenderMixin", "FreecamClickMixin"],
+    "PortalScreenMixin", "TimeUpdateMixin", "DisconnectScreenMixin", "MiningHooksMixin", "MiningInputMixin", "ContainerNetMixin", "ContainerChangeMixin", "ItemEntityAccessor", "FreecamCameraMixin", "FreecamRenderMixin", "FreecamClickMixin",
+    "FlightCameraMixin", "FlightRenderMixin", "FlightBankMixin", "ElytraModelAccessor", "FlightWingMixin",
+    "FlightScrollMixin", "FireworkBoostMixin", "FireworkUseMixin",
+    "FireworkGlideMixin", "CruiseMoveMixin", "CruiseServerMixin"],
   "mixins": ["TridentItemMixin", "SwingMixin"],
   "injectors": { "defaultRequire": 1 }
 }
