@@ -90,7 +90,10 @@ import net.minecraft.world.border.WorldBorder;
  * display setting cannot raise it), and the lower of the two wins (user decision 2026-12-30). A vanilla server
  * pulls back a gliding player that moves more than about 17 blocks in one tick (ServerPlayNetworkHandler.
  * onPlayerMove, "moved too quickly", 300 squared), about 340 blocks per second, so Mach 1 stays under it; the
- * cruise needs the integrated server, so on a server no speed past that helps. The host of a singleplayer or LAN
+ * cruise needs the integrated server, so on a server no speed past that helps, unless the server says otherwise: a
+ * speed it grants (SpeedGrant; High Speed Chunk Guard's client-speed-limit, user decision 2026-12-31) takes the
+ * multiplayer limit's place there, none for +Infinity, with the player's own limit still holding, and the load limit
+ * stands aside, since that server parks a fast player and sends no chunks ahead. The host of a singleplayer or LAN
  * world is never checked.
  *
  * Riding rockets (skipsCollision): vanilla checks a rocket's collision along its velocity every tick, and a rocket
@@ -101,7 +104,7 @@ import net.minecraft.world.border.WorldBorder;
  * Threads: each side keeps its own Side, touched only by its own thread; ages are the player entity's tick counts of
  * that side. The client thread writes the settings into the volatile fields every tick; reset() bumps an epoch that
  * makes each side drop its state at its next touch, so the client never writes the server's Side.
- * Depends on: FlightConfig. Mixins: FireworkUseMixin, FireworkGlideMixin, FireworkBoostMixin.
+ * Depends on: FlightConfig, SpeedGrant. Mixins: FireworkUseMixin, FireworkGlideMixin, FireworkBoostMixin.
  */
 public final class FireworkBoost {
     private FireworkBoost() {}
@@ -264,16 +267,22 @@ public final class FireworkBoost {
         holdTicks = (int) Math.round(Math.max(0, cfg.boostHoldSeconds) * 20.0);
         fadeTicks = (int) Math.round(Math.max(0, cfg.boostFadeSeconds) * 20.0);
         // Own limit everywhere; in someone else's world (no integrated server) the multiplayer one too, lower wins.
+        // A speed that server grants replaces the multiplayer limit (NaN: none granted, +Infinity: no limit).
         double own = cfg.speedCap ? Math.max(0, cfg.capSpeedBps) / 20.0 : 0;
-        double multiplayer = client.getServer() != null || cfg.serverCapMach <= 0 ? 0
-                : cfg.serverCapMach * MP_MACH_BPS / 20.0;
+        boolean remote = client.getServer() == null;
+        double granted = remote ? SpeedGrant.get() : Double.NaN;
+        double multiplayer = !remote ? 0
+                : !Double.isNaN(granted) ? (Double.isInfinite(granted) ? 0 : granted / 20.0)
+                : cfg.serverCapMach <= 0 ? 0 : cfg.serverCapMach * MP_MACH_BPS / 20.0;
         clientCap = own > 0 && multiplayer > 0 ? Math.min(own, multiplayer) : Math.max(own, multiplayer);
         serverCap = own;
         loadLimit = cfg.loadLimit;
         IntegratedServer server = client.getServer();
         brakeHeld = on && cfg.sneakBrake && player != null && player.isFallFlying() && client.options.sneakKey.isPressed();
         updateCruise(cfg, server, player);
-        updateLoad(client, player, cfg.cruise && server != null && openSky(player));
+        // The cruise takes over where it can run; a server that grants a speed parks a fast player and sends no
+        // chunks ahead, so there the load limit would only stop the boost.
+        updateLoad(client, player, (cfg.cruise && server != null && openSky(player)) || !Double.isNaN(granted));
         if (player == null) return;
         // Landing ends a climb; a new flight starts from its own speed.
         if (!player.isFallFlying()) CLIENT.target = Double.NaN;

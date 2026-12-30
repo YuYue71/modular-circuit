@@ -188,6 +188,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
                 f.cameraReset, f.pitchLock)) r.register(child);
         if (!listening) {
             listening = true;
+            SpeedGrant.register();
             // END, not Origo's LAST dispatch: with an Iris shader pack the frame is only composited by then.
             WorldRenderEvents.END.register(ctx -> {
                 if (live == null) return;
