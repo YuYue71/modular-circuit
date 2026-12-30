@@ -26,7 +26,7 @@ public final class FlightConfig {
     /** The top trail from the last StarColor stop (top_trail): true for the blue lightning, false for the rainbow. */
     public boolean lightningTrail = true;
     /** Strength 0 (off) to 2 of the glow around the trails. */
-    public double trailGlow = 0.28;
+    public double trailGlow = 0.18;
     public boolean enableVaporCone = true;
     public boolean enableMachDiamonds = true;
     /** The sonic boom's shockwave rings in the world (sonic_boom). */
@@ -35,7 +35,7 @@ public final class FlightConfig {
     public boolean enableSonicBoomDistortion = true;
     /** Flight sounds; also mutes the vanilla elytra wind, which they replace. */
     public boolean enableSonicBoomSound = true;
-    public double sonicBoomIntensity = 0.42;
+    public double sonicBoomIntensity = 2.55;
     /**
      * The speed and impact effects of 2026-12-30 (user decision): the supersonic Mach cone and the heat haze behind
      * the plume (both refraction, FlightFx), the hypersonic plasma glow (FlightFx, FlightGl), the G-force vision in
@@ -46,20 +46,20 @@ public final class FlightConfig {
             observerSound = true;
 
     // Camera
-    public double thirdPersonBaseDistance = 6.0;
+    public double thirdPersonBaseDistance = 8.0;
     public boolean enableDynamicFlightCamera = true;
-    public double dynamicCameraExtraDistance = 12.8;
+    public double dynamicCameraExtraDistance = 9.0;
     public double maxCameraDistance = 64.0;
-    public double speedFovStrength = 1.56;
+    public double speedFovStrength = 3.26;
     public boolean fisheye = true;
-    public double fisheyeStrength = 2.64;
+    public double fisheyeStrength = 3.24;
     /** Strength 0 (off) to 2 of the speed radial blur, the speed lines and the firework push kick. */
-    public double radialBlur = 1.2, speedLines = 1.8, boostKick = 0.12;
+    public double radialBlur = 0.88, speedLines = 1.68, boostKick = 0.05;
 
     // Roll and steering
     public boolean enableBankingRoll = true;
     public double manualRollSpeed = 135.0;
-    public boolean rollAutoLevel = false;
+    public boolean rollAutoLevel = true;
     public boolean enableBarrelRollFlight = true;
     /** Mouse X rolls (aircraft mode) instead of turning. */
     public boolean mouseRolls = false;
@@ -69,30 +69,33 @@ public final class FlightConfig {
 
     // Firework boost
     public boolean fireworkBoost = true;
-    /** Speed in blocks per second a firework of flight duration 1, 2, 3 adds, at any speed. */
-    public double boostSmall = 10.0, boostMedium = 16.0, boostLarge = 22.0;
+    /**
+     * Speed in blocks per second a firework of flight duration 1 adds, at any speed, and the percent each level more
+     * multiplies it by: level L adds boostBase x (1 + boostRatio / 100)^(L - 1).
+     */
+    public double boostBase = 1.33, boostRatio = 73.0;
     /** Percent of the speed each firework adds on top of its gain. */
-    public double boostPercent = 0.28;
+    public double boostPercent = 2.44;
     /** Seconds the speed holds after the last firework, and seconds the drag then takes to come back. */
-    public double boostHoldSeconds = 3.0, boostFadeSeconds = 5.0;
+    public double boostHoldSeconds = 2.4, boostFadeSeconds = 4.6;
     /** Stop the firework boost and brake while the map ahead has not loaded (FireworkBoost's load limit). */
-    public boolean loadLimit = true;
+    public boolean loadLimit = false;
     /** Hyperspeed cruise in a world of one's own, and the Mach number it starts from (FireworkBoost). */
     public boolean cruise = true;
-    public double cruiseMach = 3.0;
+    public double cruiseMach = 2.0;
     /** Holding sneak while gliding brakes (FireworkBoost). */
     public boolean sneakBrake = true;
     /** Pitch lock (PitchLock): the angle as F3 shows it, and the auto lock from a Mach number. */
     public double pitchLockAngle = 0.0;
     public boolean pitchLockAuto = false;
-    public double pitchLockMach = 3.0;
+    public double pitchLockMach = 6.0;
     /** The player's own speed limit and its blocks per second (FireworkBoost). */
     public boolean speedCap = false;
-    public double capSpeedBps = 1_000_000.0;
+    public double capSpeedBps = 3_000_000.0;
     /** The limit in someone else's world, in times Mach 1 at a fixed 314 blocks per second, 0 for none. */
     public double serverCapMach = 1.0;
     /** Space collapse strength, 0 (off) to 2 (FlightView, FlightGl). */
-    public double spaceCollapse = 0.52;
+    public double spaceCollapse = 1.24;
     /** How far the third person collapse reaches around the player, times its default reach, 0.1 to 3 (FlightGl). */
     public double collapseRange = 0.1;
 

@@ -8,6 +8,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -19,13 +20,19 @@ import net.minecraft.world.border.WorldBorder;
 
 /**
  * Stacking firework boost of the Elytra experience (user decisions, 4.1.0 and 2026-12-30): every firework used while
- * gliding raises the target speed by the gain set for its flight duration plus a bonus of that gain (in blocks per
+ * gliding raises the target speed by the gain of its flight duration level L, boost_base x (1 + boost_ratio)^(L - 1)
+ * (user request 2026-12-31: one base raised by a fixed ratio per level, for any level a command can give, 0 to 127;
+ * below 0 vanilla's rocket burns out almost at once, so it adds nothing and does not renew the hold), plus a bonus of
+ * that gain (in blocks per
  * second) times the speed times boost_percent (user decision 2026-12-30, the mixed formula: speed + gain + gain x
  * speed x 0.28%), on top of a climb still under way, so fireworks used one after another stack without limit, every
  * one of them, also many in a tick from a fast-click mod (user decision 2026-12-30; it was one in 4 ticks), a
- * longer flight duration stacks faster, and the bonus makes the stacking speed up as the speed grows: the gain alone
- * keeps a takeoff as quick as before, the bonus takes over from about 357 blocks per second. The speed climbs to the
- * target in about a second. While fireworks keep coming the speed holds: for boost_hold seconds after the last one
+ * longer flight duration stacks faster, and the bonus makes the stacking speed up as the speed grows: with the
+ * defaults (1.33, 73% and 2.44, user request 2026-12-31: on a server a slow start, then faster than vanilla, up to
+ * 300 blocks per second, by the existing settings only) the bonus outweighs the gain from 41 blocks per second, a
+ * little above vanilla firework speed, so each duration 3 firework adds about a tenth of the speed, and 17 of them
+ * (38 s) reach 300 blocks per second, where the multiplayer limit stops the climb. The speed climbs to the target in about a
+ * second. While fireworks keep coming the speed holds: for boost_hold seconds after the last one
  * the glide loses nothing to air drag; then the drag comes back over boost_fade seconds, so the speed starts to fall
  * slowly and ends at vanilla's drag. Gravity and the elytra's lift still act, so pitching up still trades speed for
  * height. A target is dropped once reached, so a firework used after slowing down adds to the lower speed only.
@@ -38,7 +45,9 @@ import net.minecraft.world.border.WorldBorder;
  * push (FireworkBoostMixin) only steers: vanilla's pull toward the look at the speed the player has, or vanilla's own
  * push while that is faster, so a takeoff from slow speed and the first firework fly as vanilla.
  *
- * Load limit (load_limit, on by default, user decision 2026-12-30): the client keeps flying into chunks it has no
+ * Load limit (load_limit, user decision 2026-12-30; off by default since 2026-12-31, user decision, so a fast
+ * flight in singleplayer where the cruise cannot run lags until the player turns it on): the client keeps flying
+ * into chunks it has no
  * data for (ClientWorld.isChunkLoaded is always true, so ClientPlayerEntity.tick never waits; they are empty air),
  * while the integrated server has to build every chunk the host's player enters, on its own thread when a block
  * there is read, so at speed the whole game stutters (the user's log: the server fell 864 ticks, 43 s, behind).
@@ -49,7 +58,8 @@ import net.minecraft.world.border.WorldBorder;
  * the flags it writes are read by the integrated server's copy too, so both sides of the host slow alike. With the
  * cruise on in a world of one's own the load limit stays out where the cruise can run (open sky): it takes over.
  *
- * Hyperspeed cruise (cruise, on by default, from cruise_mach, 3 by default; user decision 2026-12-30, after a run
+ * Hyperspeed cruise (cruise, on by default, from cruise_mach, 2 by default since 2026-12-31, 3 before; user
+ * decision 2026-12-30, after a run
  * with the load limit off left the server a backlog that took 58 s to save and then failed with a StackOverflowError):
  * only where the client runs the integrated server. Past cruise_mach the host's player on that server is parked:
  * CruiseServerMixin drops its move packets and FireworkGlideMixin freezes its glide (the server runs a player's
@@ -145,8 +155,11 @@ public final class FireworkBoost {
     private static volatile boolean on;
     /** The local player's id, so the integrated server can tell its host player. */
     private static volatile UUID host;
-    /** Gains in blocks per tick by flight duration 1 to 3, and the bonus rate (boost_percent / 100). */
-    private static volatile double small, medium, large, share;
+    /**
+     * The gain in blocks per tick of flight duration 1, the factor each level more multiplies it by
+     * (1 + boost_ratio / 100), and the bonus rate (boost_percent / 100).
+     */
+    private static volatile double gainBase, growth, share;
     /** Ticks the speed holds after the last firework, and ticks the drag then takes to come back. */
     private static volatile int holdTicks, fadeTicks;
     /** Cap of the target in blocks per tick, or 0 for none; applied on the client and, for "always", the server. */
@@ -245,9 +258,8 @@ public final class FireworkBoost {
         ClientPlayerEntity player = client.player;
         on = cfg.fireworkBoost && player != null;
         host = player == null ? null : player.getUuid();
-        small = Math.max(0, cfg.boostSmall) / 20.0;
-        medium = Math.max(0, cfg.boostMedium) / 20.0;
-        large = Math.max(0, cfg.boostLarge) / 20.0;
+        gainBase = Math.max(0, cfg.boostBase) / 20.0;
+        growth = 1.0 + Math.max(0, cfg.boostRatio) / 100.0;
         share = Math.max(0, cfg.boostPercent) / 100.0;
         holdTicks = (int) Math.round(Math.max(0, cfg.boostHoldSeconds) * 20.0);
         fadeTicks = (int) Math.round(Math.max(0, cfg.boostFadeSeconds) * 20.0);
@@ -421,10 +433,14 @@ public final class FireworkBoost {
         return server != null && server.isHost(sp.getGameProfile());
     }
 
-    /** Flight duration of a rocket's item, 1 to 3. */
+    /**
+     * Flight duration of a rocket's item as it is saved: 1 to 3 from crafting, -128 to 127 from commands, 1 when it
+     * has none. Vanilla's rocket lives 10 x (1 + duration) ticks plus 0 to 11, so at -1 it lasts half a second at most
+     * and from -2 down it bursts within its first two ticks.
+     */
     public static int flight(ItemStack stack) {
         NbtCompound nbt = stack.getSubNbt("Fireworks");
-        return MathHelper.clamp(nbt == null ? 1 : nbt.getByte("Flight"), 1, 3);
+        return nbt == null || !nbt.contains("Flight", NbtElement.NUMBER_TYPE) ? 1 : nbt.getByte("Flight");
     }
 
     private static Side side(LivingEntity entity) { return entity.getWorld().isClient ? CLIENT : SERVER; }
@@ -442,13 +458,16 @@ public final class FireworkBoost {
      */
     public static void used(PlayerEntity user, ItemStack stack) {
         if (!user.isFallFlying() || !ours(user)) return;
+        int f = flight(stack);
+        if (f < 0) return;
         Side side = side(user);
         side.check(user.age);
         double speed = user.getVelocity().length();
         if (brakeHeld || (lagging && speed > VANILLA)) return;
         double base = pending(side, user.age) ? Math.max(speed, side.target) : speed;
-        int f = flight(stack);
-        double gain = f >= 3 ? large : f == 2 ? medium : small;
+        // Risk: a command can give level 127, so the gain can be huge (3.4 x 2^126 blocks per second at 100%); it
+        // stays a finite double and the target is capped at MAX_TARGET below.
+        double gain = gainBase * Math.pow(growth, f - 1);
         // The bonus is gain x speed x rate with both in blocks per second, converted back to blocks per tick:
         // (gain * 20) * (base * 20) * share / 20.
         side.target = Math.min(MAX_TARGET, base + gain + gain * 20.0 * base * share);

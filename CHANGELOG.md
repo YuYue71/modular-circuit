@@ -1,3 +1,10 @@
+# 4.1.1
+
+- Elytra experience: the stacking firework boost is rebalanced. The first few fireworks add only a little over vanilla, then each adds more than the one before; on a multiplayer server about 17 flight duration 3 fireworks in a row take you to 300 blocks per second, within the server's limit. A longer flight duration adds more: duration 3 adds three times duration 1, as it takes three times the gunpowder, and longer durations made with commands keep adding more. A firework with a negative flight duration, which vanilla burns out at once, no longer adds speed.
+- New Elytra experience defaults: much stronger sonic boom distortion, a wider view with speed, stronger fisheye and space collapse, lighter radial blur, speed lines and trail glow, a smaller firework push kick, and a third person camera that starts farther back but pulls back less with speed; the wings level by themselves after a roll. Hyperspeed cruise now starts at Mach 2 and the auto pitch lock at Mach 6, and Speed limit starts at 3,000,000 blocks per second when turned on. Limit speed to map loading is now off by default; turn it on before fast singleplayer flights where the cruise cannot run, such as the Nether.
+- A config saved by 4.1.0 keeps its values. To take the new defaults, press Reset in Elytra experience's settings (it also resets the feature's hotkey, trigger mode and switch).
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.1.0
 
 - Add Elytra experience, in the General tab: effects, camera, a flight HUD and sounds for elytra and riptide flight. It brings a jet plume and wingtip contrails, a vapor cone near the speed of sound, Mach diamonds, a sonic boom with shockwave rings and a screen ripple, a shock wave standing in front of you past Mach 1, heat haze and, from Mach 6, a plasma glow; the trails glow and change color with Mach. The view widens with speed, with fisheye, radial blur and speed lines, and the third person camera pulls back. You see the effects on other flying players too.
