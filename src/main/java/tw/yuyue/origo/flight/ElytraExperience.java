@@ -23,6 +23,8 @@ import static tw.yuyue.origo.api.Setting.*;
  *   the finished frame.
  * - FlightView: model and camera bank roll, manual roll, speed FOV, the firework push kick, and the fisheye, radial
  *   blur and speed line amounts.
+ * - HyperJump: the hyperspace jump near jump_mach (charge, starlines, gate rings, flash, tunnel, exit), which
+ *   replaced the space collapse on 2026-12-31 (user request); FlightGl draws it and FlightSound plays it.
  * - BarrelRoll: mouse and A/D steer roll and pitch of a gliding player around its own axes (loops, inverted
  *   flight); it only turns the player's look, as the mouse does, so flight physics stay vanilla.
  * - FlightCamera: third person distance that grows with speed, free look around the player.
@@ -108,9 +110,11 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<Boolean> fisheye = bool("fisheye", true).in("appearance");
     private final Setting<Double> fisheyeStrength = decimal("fisheye_strength", 3.24, 0, 5).in("appearance");
     private final Setting<Double> radialBlur = decimal("radial_blur", 0.88, 0, 2).in("appearance");
-    private final Setting<Double> spaceCollapse = decimal("space_collapse", 1.24, 0, 2).in("appearance");
-    // Down to 0.1 in steps of 0.01 (user request 2026-12-30: a lower floor, two decimals).
-    private final Setting<Double> collapseRange = decimal("collapse_range", 0.1, 0.1, 3).step(0.01).in("appearance");
+    // The hyperspace jump (user request 2026-12-31) in place of the space collapse: space_collapse and collapse_range
+    // are gone, and the values a config saved for them stay in the file unread (FeatureManager keeps unknown keys).
+    private final Setting<Boolean> hyperJump = bool("hyper_jump", true).in("appearance");
+    private final Setting<Double> jumpStrength = decimal("jump_strength", 1, 0, 2).in("appearance");
+    private final Setting<Double> jumpMach = decimal("jump_mach", 8000, 100, 30_000).in("appearance");
     private final Setting<Double> speedLines = decimal("speed_lines", 1.68, 0, 2).in("appearance");
     private final Setting<Boolean> gVision = bool("g_vision", true).in("appearance");
     private final Setting<Double> boostKick = decimal("boost_kick", 0.05, 0, 2).in("appearance");
@@ -190,10 +194,18 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
             listening = true;
             SpeedGrant.register();
             // END, not Origo's LAST dispatch: with an Iris shader pack the frame is only composited by then.
+            // While the hyperspace jump shows, the screen pass goes first and the flight effects over it, so the trails
+            // and their lightning show over the tunnel (user report 2026-12-31: hidden, the lightning trail from Mach
+            // 8228 never showed); they then miss the pass's own bends, which the jump keeps small.
             WorldRenderEvents.END.register(ctx -> {
                 if (live == null) return;
-                FlightFx.render(ctx);
-                FlightFx.renderPost(ctx);
+                if (HyperJump.visible()) {
+                    FlightFx.renderPost(ctx);
+                    FlightFx.render(ctx);
+                } else {
+                    FlightFx.render(ctx);
+                    FlightFx.renderPost(ctx);
+                }
             });
         }
     }
@@ -207,7 +219,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
             pitchLockAuto, pitchLockMach, speedCap, capSpeed, serverCap, elytraEffects, sound, observerSound, hud,
             dynamicCamera, plume, contrails, trailColor, topTrail, trailGlow, heatHaze,
             vaporCone, machDiamonds, machCone, plasma, sonicBoom, boomScreen, boomSlowmo, boomIntensity, speedFov,
-            fisheye, fisheyeStrength, radialBlur, spaceCollapse, collapseRange, speedLines, gVision,
+            fisheye, fisheyeStrength, radialBlur, hyperJump, jumpStrength, jumpMach, speedLines, gVision,
             boostKick,
             hudScale, hudOpacity, hudHorizon, hudKmh, hudMach, hudBps, hudAltitude, machSpeed, cameraDistance,
             cameraExtra, cameraMax, rollSpeed, autoLevel, rollSensitivity, pitchSensitivity, turnSensitivity);
@@ -243,6 +255,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         FireworkBoost.reset();
         FlightSound.stopAll(MinecraftClient.getInstance());
         FlightState.clear();
+        HyperJump.reset();
         BarrelRoll.reset();
         FlightView.reset();
         FlightCamera.reset();
@@ -255,6 +268,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         FireworkBoost.tick(client);
         FlightView.tick(client);
         FlightState.onClientTick(client);
+        HyperJump.tick(client);
         FlightSound.onClientTick(client);
         FlightCamera.onClientTick(client, cameraFar.down, cameraNear.down);
     }
@@ -309,8 +323,9 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         c.fisheye = fisheye.get();
         c.fisheyeStrength = fisheyeStrength.get();
         c.radialBlur = radialBlur.get();
-        c.spaceCollapse = spaceCollapse.get();
-        c.collapseRange = collapseRange.get();
+        c.hyperJump = hyperJump.get();
+        c.jumpStrength = jumpStrength.get();
+        c.jumpMach = jumpMach.get();
         c.speedLines = speedLines.get();
         c.boostKick = boostKick.get();
         c.hudScale = hudScale.get();

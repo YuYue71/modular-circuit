@@ -94,10 +94,9 @@ public final class FlightConfig {
     public double capSpeedBps = 3_000_000.0;
     /** The limit in someone else's world, in times Mach 1 at a fixed 314 blocks per second, 0 for none. */
     public double serverCapMach = 1.0;
-    /** Space collapse strength, 0 (off) to 2 (FlightView, FlightGl). */
-    public double spaceCollapse = 1.24;
-    /** How far the third person collapse reaches around the player, times its default reach, 0.1 to 3 (FlightGl). */
-    public double collapseRange = 0.1;
+    /** The hyperspace jump (HyperJump), its strength 0 (off) to 2, and the Mach number it jumps at. */
+    public boolean hyperJump = true;
+    public double jumpStrength = 1.0, jumpMach = 8000.0;
 
     // HUD
     public boolean enableFlightHud = true;
