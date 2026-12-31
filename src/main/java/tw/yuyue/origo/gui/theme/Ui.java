@@ -35,7 +35,8 @@ public final class Ui {
         public boolean scroll(double amount) { return false; }
     }
 
-    public enum Style { NORMAL, PRIMARY, GHOST, DANGER }
+    /** TAB: one of a joined strip of choices; the chosen one is lit and underlined in the mark colour. */
+    public enum Style { NORMAL, PRIMARY, GHOST, DANGER, TAB }
 
     /** Text and/or icon button. Right click runs secondary when set. */
     public static final class Button extends Node {
@@ -68,6 +69,10 @@ public final class Ui {
                     else Theme.box(ctx, x, y, w, h, enabled ? (hover ? Theme.brighter(Theme.MARK) : Theme.MARK) : Theme.alpha(Theme.MARK, 0x50));
                 }
                 case GHOST -> { if (hover || sel) Theme.box(ctx, x, y, w, h, sel ? Theme.SELECTED : Theme.HOVER); }
+                case TAB -> {
+                    Theme.box(ctx, x, y, w, h, sel || hover ? Theme.HOVER : Theme.alpha(Theme.BG, 0xA0));
+                    if (sel) Theme.bar(ctx, x, y + h - 1, x + w, y + h, Theme.markAt(x, y));
+                }
                 case DANGER -> Theme.control(ctx, x, y, w, h, hover, enabled, false);
                 default -> Theme.control(ctx, x, y, w, h, hover, enabled, sel);
             }
@@ -211,13 +216,18 @@ public final class Ui {
     /** Wrapper around a vanilla text field so it can scroll with the list. */
     public static final class Field extends Node {
         public final TextFieldWidget widget;
+        /** A field in a list of many: a faint edge until the pointer or the keyboard is on it. */
+        public boolean quiet;
         public Field(TextFieldWidget widget) { this.widget = widget; h = 12; }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             Theme.box(ctx, x, y, w, h, Theme.alpha(Theme.BG, 0xD0));
-            Theme.frame(ctx, x, y, w, h, widget.isFocused() ? Theme.MARK : over(mx, my) ? Theme.EDGE_HOVER : Theme.EDGE);
+            boolean lit = widget.isFocused() || over(mx, my);
+            if (quiet && !lit) Theme.outline(ctx, x, y, w, h, Theme.alpha(Theme.EDGE, 0x70));
+            else Theme.frame(ctx, x, y, w, h, widget.isFocused() ? Theme.MARK : lit ? Theme.EDGE_HOVER : Theme.EDGE);
             widget.setDrawsBackground(false);
             widget.setX(x + 4);
-            widget.setY(y + (h - 8) / 2);
+            // A quiet field is a pixel short of its row; its text still sits on the row's line.
+            widget.setY(y + (h - (quiet ? 7 : 8)) / 2);
             // A widget made narrower than its row (the settings make them 20 px wide) has its view scrolled to the
             // end by setText: "tour.txt" showed as "xt". Vanilla moves the view only with the cursor, so a resized
             // field nobody is typing in shows its text from the start again.

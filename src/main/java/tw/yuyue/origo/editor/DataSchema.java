@@ -12,6 +12,7 @@ import net.minecraft.entity.decoration.*;
 import net.minecraft.entity.decoration.painting.PaintingEntity;
 import net.minecraft.entity.mob.*;
 import net.minecraft.entity.passive.*;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.*;
 import net.minecraft.entity.projectile.thrown.ThrownItemEntity;
 import net.minecraft.entity.raid.RaiderEntity;
@@ -229,6 +230,20 @@ final class DataSchema {
     }
 
     /**
+     * A player's keys, instead of the entity rules (which would offer keys a player ignores, such as a custom name):
+     * the ones that can be changed (analysis.PlayerDataPlan says how), what players change most first. The rest of a
+     * player's tag shows after them, read only.
+     */
+    private static final Shape PLAYER = ranked(parse("^Health:float=20 ^AbsorptionAmount:float ^foodLevel:int=20 ^foodSaturationLevel:float=5"
+            + " ^playerGameType:int ^XpLevel:int ^XpP:float ^active_effects:[$effect]"
+            + " ^abilities:{flying:bool mayfly:bool instabuild:bool invulnerable:bool mayBuild:bool=1 flySpeed:float=0.05 walkSpeed:float=0.1}"
+            + " ^Inventory:[item]%36 ^EnderItems:[item]%27 ^Attributes:[{Name:id@attribute Base:double Modifiers:[{Name:str Amount:double Operation:int UUID:uuid}]}]"
+            + " Pos:[double]*3 Rotation:[float]*2 Motion:[double]*3 SelectedItemSlot:int Invulnerable:bool Glowing:bool Silent:bool NoGravity:bool"
+            + " Air:short=300 Fire:short=-1 TicksFrozen:int foodExhaustionLevel:float SpawnX:int SpawnY:int SpawnZ:int SpawnAngle:float"
+            + " SpawnDimension:str SpawnForced:bool Tags:[str] Score:int XpTotal:int FallDistance:float PortalCooldown:int Passengers:riders"
+            + " ~Dimension:str ~UUID:uuid ~OnGround:bool ~seenCredits:bool ~FallFlying:bool").fields());
+
+    /**
      * Block entity rules, base classes first, from 1.20.4's writeNbt of each (checked against the game's own key
      * strings). Containers name each stack's slot; a sign's lines are text components.
      */
@@ -317,6 +332,7 @@ final class DataSchema {
     static Shape entity(Entity e) { return entity(e.getClass()); }
 
     static Shape entity(Class<?> c) {
+        if (PlayerEntity.class.isAssignableFrom(c)) return PLAYER;
         return ENTITY_CACHE.computeIfAbsent(c, k -> {
             var out = new ArrayList<Field>();
             for (Rule r : ENTITY) if (r.type.isAssignableFrom(k)) merge(out, r.shape);

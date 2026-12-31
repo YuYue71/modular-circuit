@@ -83,8 +83,23 @@ final class DataList {
          * unless the target knows better (a block's own inventory).
          */
         default int @Nullable [] slots(List<Object> path, @Nullable Type t) { return t != null && t.slotted() ? new int[] {t.slotLo(), t.slotHi()} : null; }
-        /** Whether passengers can be added and dismounted here (the entity editor). */
+        /** Why the value at path cannot be changed although the target takes edits (a player's health on another server); null when it can. */
+        default @Nullable Text locked(List<Object> path) { return null; }
+        /** Whether the value at path can be taken away. */
+        default boolean removable(List<Object> path) { return true; }
+        /** What a slot number means in the list at path ("Hotbar 3"); null for the plain number. */
+        default @Nullable Text slotName(List<Object> path, int slot) { return null; }
+        /**
+         * The empty slots of the list at path that get a row of their own (a player's armor and off hand); null for a
+         * list without such slots.
+         */
+        default int @Nullable [] vacant(List<Object> path, @Nullable NbtList list) { return null; }
+        /** Puts the held stack into an empty slot of the list at path; now as for fill. */
+        default void fillSlot(List<Object> path, int slot, boolean now) {}
+        /** Whether passengers can be added here (the entity editor). */
         default boolean rides() { return false; }
+        /** Whether passengers can be let off here. */
+        default boolean unseats() { return rides(); }
         /** Puts a new mob of this type on the target as a passenger, at once. */
         default void ride(String type) {}
         /** Lets the passenger at this index of Passengers get off, at once. */
@@ -292,6 +307,12 @@ final class DataList {
         return names.getAsBoolean() && I18n.hasTranslation(k) ? Text.translatable(k) : Text.literal(raw);
     }
 
+    /** As name, for a key that means something else in its list (an attribute's Base is no banner's color). */
+    private Text name(List<Object> path, String raw) {
+        String own = path.size() >= 3 ? path.get(0) + "." + raw : raw;
+        return own.equals(raw) || !I18n.hasTranslation("mc.ui.block_data.key." + own) ? name(raw) : name(own);
+    }
+
     private static String join(String id, String k) { return id.isEmpty() ? BlockDataPlan.key(k) : id + "." + BlockDataPlan.key(k); }
 
     /**
@@ -310,7 +331,7 @@ final class DataList {
                 if (sub != null || value == null && editable) compound(append(path, f.name()), join(id, f.name()), sub, inner, depth, parent);
                 continue;
             }
-            if (value == null && (!editable || f.type().kind() == Kind.ANY)) continue;
+            if (value == null && (!editable || f.type().kind() == Kind.ANY || target.locked(append(path, f.name())) != null)) continue;
             node(append(path, f.name()), join(id, f.name()), f.name(), null, f.type(), f.fallback(), value, depth, parent, false);
         }
         if (c != null) for (String k : new TreeSet<>(c.getKeys()))
@@ -347,19 +368,21 @@ final class DataList {
                       @Nullable String fallback, @Nullable NbtElement e, int depth, int parent, boolean fixedElement) {
         int index = rows.size();
         boolean isKey = !label.startsWith("[");
-        var shown = elementName != null ? elementName : isKey ? name(label) : Text.literal(label);
+        var shown = elementName != null ? elementName : isKey ? name(path, label) : Text.literal(label);
         var r = row(depth, parent, shown);
         r.absent = e == null;
         String found = (isKey ? label + " " : "") + shown.getString();
         String top = (String) path.get(0);
-        boolean editable = target.editable();
+        Text lock = target.editable() ? target.locked(path) : null;
+        boolean editable = target.editable() && lock == null;
+        if (lock != null) r.color = Theme.MUTED;
         Kind kind = kind(t, e);
         NbtElement like = e != null ? e : t != null ? DataSchema.fresh(t, fallback) : NbtString.of("");
         r.marked = () -> target.touched(top);
         r.type = () -> typeName(kind, like);
         r.revert = path.size() == 1 ? () -> target.revert(top) : null;
         r.tip = List.of(Text.literal(id));
-        if (editable && e != null && !fixedElement && kind != Kind.RIDERS) {
+        if (editable && e != null && !fixedElement && kind != Kind.RIDERS && target.removable(path)) {
             var remove = new Button(Text.empty(), Icon.CLOSE, () -> { target.remove(path); commit(); }).style(Style.GHOST);
             remove.size(11, ROW);
             remove.tip(b("remove"));
@@ -387,6 +410,11 @@ final class DataList {
             case RIDERS -> riders(r, path, id, t, (NbtList) e, found, depth, index, editable);
             default -> value(r, path, id, kind, t, fallback, e, like, found, editable);
         }
+        if (lock != null) {
+            var tip = new ArrayList<>(r.tip);
+            tip.add(lock);
+            r.tip = tip;
+        }
     }
 
     /** Numbers, strings, ids (with suggestions while typed in) and UUIDs, each with a hint of how it is written. */
@@ -395,7 +423,10 @@ final class DataList {
         String text = e == null ? "" : kind == Kind.UUID ? NbtHelper.toUuid(e).toString() : BlockDataPlan.text(e);
         String registry = kind == Kind.ID && t != null ? t.registry() : null;
         Text named = registry != null && e != null ? DataSchema.name(registry, e.asString()) : null;
-        Text hint = hint(kind, like);
+        // A key of its own meaning (a game mode's number) says more than its type.
+        Object last = path.get(path.size() - 1);
+        String own = "mc.ui.data.hint.key." + last;
+        Text hint = last instanceof String && I18n.hasTranslation(own) ? Text.translatable(own) : hint(kind, like);
         if (editable) {
             var f = field(id);
             if (e == null) f.widget.setPlaceholder(Text.literal(kind == Kind.UUID ? "-" : BlockDataPlan.text(like)).styled(st -> st.withColor(Theme.FAINT & 0xFFFFFF)));
@@ -507,7 +538,7 @@ final class DataList {
         r.find = found + " " + name.getString();
         if (editable) {
             var fill = new Button(t("fill"), null, () -> target.fill(path, live.getAsBoolean())).style(Style.GHOST);
-            fill.size(Theme.font().getWidth(t("fill").getString()) + 6, ROW);
+            fill.size(Theme.font().getWidth(t("fill").getString()) + 8, ROW);
             fill.tip(t("fill_tip"));
             if (path.get(path.size() - 1) instanceof Integer && !fixedElement) {
                 // An element of a list that can shrink (a container's Items): the remove mark empties it. Risk: an
@@ -535,8 +566,9 @@ final class DataList {
         r.fold = id;
         r.find = found;
         int[] slots = t == null ? null : target.slots(path, t);
-        // A container's stacks start open: they are what its row is for.
-        r.opens = l != null && depth == 1 && (l.size() <= 8 || slots != null);
+        int[] vacant = target.vacant(path, l);
+        // A container's stacks start open: they are what its row is for. A player's many slots start closed.
+        r.opens = l != null && depth == 1 && (l.size() <= 8 || slots != null) && vacant == null;
         int size = l == null ? 0 : l.size();
         Type element = t == null ? null : t.element();
         Runnable add = editable ? adder(path, id, t, l, slots) : null;
@@ -552,10 +584,25 @@ final class DataList {
             String registry = DataSchema.chosen(choosing);
             if (registry != null) chooser(r.depth + 1, index, id, registry, present(l), chosen -> target.add(path, DataSchema.element(choosing, chosen)));
         }
-        if (l == null || !opened(id, r.opens)) return;
+        if (!opened(id, r.opens)) return;
         boolean fixed = t != null && t.fixed();
-        for (int i = 0; i < l.size(); i++)
-            node(append(path, i), id + "[" + i + "]", "[" + i + "]", element(t, i, l.get(i)), element, null, l.get(i), depth + 1, index, fixed);
+        if (l != null) for (int i = 0; i < l.size(); i++)
+            node(append(path, i), id + "[" + i + "]", "[" + i + "]", element(path, t, i, l.get(i)), element, null, l.get(i), depth + 1, index, fixed);
+        if (editable && vacant != null) for (int slot : vacant) vacant(path, id, slot, depth + 1, index);
+    }
+
+    /** An empty slot of its own: only "from hand" can act on it. */
+    private void vacant(List<Object> path, String id, int slot, int depth, int parent) {
+        var named = target.slotName(path, slot);
+        var r = row(depth, parent, named == null ? t("slot", slot) : named);
+        r.absent = true;
+        r.control = new Label(() -> t("item_empty"), () -> Theme.FAINT);
+        r.find = r.label.getString();
+        r.tip = List.of(Text.literal(id));
+        var fill = new Button(t("fill"), null, () -> target.fillSlot(path, slot, live.getAsBoolean())).style(Style.GHOST);
+        fill.size(Theme.font().getWidth(t("fill").getString()) + 8, ROW);
+        fill.tip(t("fill_tip"));
+        r.tools = List.of(fill);
     }
 
     /** The ids already in a list's elements, left out of its add search. */
@@ -576,7 +623,7 @@ final class DataList {
         r.find = found;
         r.opens = depth == 1;
         int size = l == null ? 0 : l.size();
-        boolean can = editable && target.rides() && t != null;
+        boolean can = editable && target.rides() && t != null, off = editable && target.unseats();
         if (!can) r.control = new Label(() -> Text.literal("[" + size + "]"), () -> Theme.MUTED);
         else {
             var grow = new Button(() -> Text.literal("[" + size + "]  +"), null, () -> {
@@ -600,12 +647,12 @@ final class DataList {
             e.control = new Label(() -> Text.literal(type), () -> Theme.MUTED);
             e.find = e.label.getString() + " " + type;
             e.tip = List.of(Text.literal(id + "[" + i + "]"), t("rider_tip"));
-            if (can) {
+            if (off) {
                 int at = i;
-                var off = new Button(Text.empty(), Icon.CLOSE, () -> target.dismount(at)).style(Style.GHOST);
-                off.size(11, ROW);
-                off.tip(t("dismount"));
-                e.extra = off;
+                var let = new Button(Text.empty(), Icon.CLOSE, () -> target.dismount(at)).style(Style.GHOST);
+                let.size(11, ROW);
+                let.tip(t("dismount"));
+                e.extra = let;
             }
         }
     }
@@ -677,11 +724,14 @@ final class DataList {
     }
 
     /** A list element's name: its equipment slot, or the effect, enchantment or attribute it is about. */
-    private static @Nullable Text element(@Nullable Type t, int i, NbtElement e) {
+    private @Nullable Text element(List<Object> list, @Nullable Type t, int i, NbtElement e) {
         if (t == null) return null;
         if ("hand".equals(t.labels()) && i < 2) return t(i == 0 ? "item.slot_mainhand" : "item.slot_offhand");
         if ("armor".equals(t.labels()) && i < 4) return t(new String[] {"item.slot_feet", "item.slot_legs", "item.slot_chest", "item.slot_head"}[i]);
-        if (t.slotted() && e instanceof NbtCompound c && c.contains("Slot", NbtElement.NUMBER_TYPE)) return t("slot", c.getByte("Slot") & 255);
+        if (t.slotted() && e instanceof NbtCompound c && c.contains("Slot", NbtElement.NUMBER_TYPE)) {
+            var named = target.slotName(list, c.getByte("Slot") & 255);
+            return named != null ? named : t("slot", c.getByte("Slot") & 255);
+        }
         var shape = t.element() == null ? null : t.element().shape();
         if (shape == null || !(e instanceof NbtCompound c)) return null;
         for (var f : shape.fields())
@@ -967,7 +1017,11 @@ final class DataList {
             if (ry + ROW <= top || ry >= top + h) continue;
             boolean over = inBody && my >= ry && my < ry + ROW;
             if (r.section) {
-                Theme.text(ctx, Theme.fit(r.label.getString(), w - 2 * PAD), x + PAD, ry + 2, Theme.markAt(x + PAD, ry));
+                String name = Theme.fit(r.label.getString(), w - 2 * PAD);
+                Theme.text(ctx, name, x + PAD, ry + 2, Theme.markAt(x + PAD, ry));
+                // A line on to the edge, so a heading does not read as one more row.
+                int from = x + PAD + Theme.font().getWidth(name) + 5, to = x + w - PAD;
+                if (from < to) Theme.box(ctx, from, ry + ROW / 2, to - from, 1, Theme.alpha(Theme.EDGE, 0xA0));
                 continue;
             }
             if (r.info) {
@@ -1017,6 +1071,8 @@ final class DataList {
             }
             if (r.control != null) {
                 value(r, cx, ry, Math.max(10, end - cx));
+                // Quiet fields a pixel apart: a column of values, not a stack of frames.
+                if (r.control instanceof Field f) { f.quiet = true; f.h = ROW - 1; }
                 r.control.render(ctx, mx, my, 0);
                 if (interactive) body.add(r.control);
                 if (r.field != null && bad.contains(r.field.id)) Theme.frame(ctx, r.control.x, r.control.y, r.control.w, r.control.h, Theme.DANGER);

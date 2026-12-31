@@ -111,11 +111,11 @@ final class BlockDataPanel {
             @Override public void focus(@Nullable Object widget) { BlockDataPanel.this.focus(widget); }
         }, names, live);
         crosshair = (Button) new Button(t("crosshair"), null, () -> mode(BlockDataSession.Mode.CROSSHAIR))
-                .style(Style.GHOST).selected(() -> s.mode == BlockDataSession.Mode.CROSSHAIR).size(0, ROW);
+                .style(Style.TAB).selected(() -> s.mode == BlockDataSession.Mode.CROSSHAIR).size(0, ROW);
         coordinates = (Button) new Button(t("coordinates"), null, () -> mode(BlockDataSession.Mode.COORDINATES))
-                .style(Style.GHOST).selected(() -> s.mode == BlockDataSession.Mode.COORDINATES).size(0, ROW);
-        listTab = (Button) new Button(t("tab_list"), null, () -> tab(Tab.LIST)).style(Style.GHOST).selected(() -> tab == Tab.LIST).size(0, ROW);
-        rawTab = (Button) new Button(t("tab_raw"), null, () -> tab(Tab.RAW)).style(Style.GHOST).selected(() -> tab == Tab.RAW).size(0, ROW);
+                .style(Style.TAB).selected(() -> s.mode == BlockDataSession.Mode.COORDINATES).size(0, ROW);
+        listTab = (Button) new Button(t("tab_list"), null, () -> tab(Tab.LIST)).style(Style.TAB).selected(() -> tab == Tab.LIST).size(0, ROW);
+        rawTab = (Button) new Button(t("tab_raw"), null, () -> tab(Tab.RAW)).style(Style.TAB).selected(() -> tab == Tab.RAW).size(0, ROW);
         apply = (Button) new Button(() -> s.applying() ? t("sending", s.progress()) : t("apply"), null, s::applyEdits)
                 .style(Style.PRIMARY).size(0, BUTTON_H);
         reset = (Button) new Button(() -> s.dirty() ? t("discard") : t("restore"), null, this::reset).size(0, BUTTON_H);
@@ -171,6 +171,8 @@ final class BlockDataPanel {
         int foot = 2 + BUTTON_H + 3 + ROW + 2;
         int chosen = place.height(), most = sh - y - 6;
         int room = Math.max(ROW * 3, (chosen > 0 ? Math.min(chosen, most) : most) - head - foot);
+        // As in DataPanel: the panel's own height ends on a whole row.
+        if (chosen <= 0) room -= room % ROW;
         bodyH = tab == Tab.RAW || chosen > 0 ? room : Math.min(room, Math.max(ROW, list.contentHeight()));
         bodyTop = y + head;
         footTop = bodyTop + bodyH + 2;
@@ -411,7 +413,7 @@ final class BlockDataPanel {
         Theme.text(ctx, Theme.fit(Text.translatable("mc.feature.block_data_editor.name").getString(), w / 2), x + PAD, cy0 + 2, Theme.markAt(x + PAD, cy0));
         int bw = Math.max(Theme.font().getWidth(t("crosshair").getString()), Theme.font().getWidth(t("coordinates").getString())) + 8;
         DataList.place(coordinates, x + w - PAD - bw, cy0, bw);
-        DataList.place(crosshair, x + w - PAD - 2 * bw - 2, cy0, bw);
+        DataList.place(crosshair, x + w - PAD - 2 * bw, cy0, bw);
         draw(ctx, crosshair, mx, my, interactive);
         draw(ctx, coordinates, mx, my, interactive);
         int line = cy0 + ROW + 3;
@@ -430,10 +432,10 @@ final class BlockDataPanel {
         }
         int tw = Math.max(Theme.font().getWidth(t("tab_list").getString()), Theme.font().getWidth(t("tab_raw").getString())) + 8;
         DataList.place(listTab, x + PAD, line + 1, tw);
-        DataList.place(rawTab, x + PAD + tw + 2, line + 1, tw);
+        DataList.place(rawTab, x + PAD + tw, line + 1, tw);
         draw(ctx, listTab, mx, my, interactive);
         draw(ctx, rawTab, mx, my, interactive);
-        int rest = x + PAD + 2 * tw + 6;
+        int rest = x + PAD + 2 * tw + 4;
         if (tab == Tab.LIST) {
             DataList.place(search.node, rest, line + 1, x + w - PAD - rest);
             draw(ctx, search.node, mx, my, interactive);
@@ -484,6 +486,7 @@ final class BlockDataPanel {
     private @Nullable List<Text> footer(DrawContext ctx, int mx, int my, boolean interactive) {
         int bw = (w - 2 * PAD - 4) / 3;
         apply.enabled = s.canApply() && list.bad.isEmpty() && !(tab == Tab.RAW && rawError != null);
+        apply.style(apply.enabled ? Style.PRIMARY : Style.NORMAL);
         reset.enabled = s.dirty() ? !s.applying() : s.canRestore();
         copy.enabled = s.effectiveState() != null && s.pos != null;
         DataList.place(apply, x + PAD, footTop, bw);

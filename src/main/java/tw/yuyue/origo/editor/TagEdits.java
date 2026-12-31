@@ -12,12 +12,15 @@ import tw.yuyue.origo.analysis.BlockDataPlan;
  * every untouched key keeps following the live tag, so a value the game changes meanwhile (an entity's position,
  * its health) is never written back by accident.
  * Paths are keys and list indices from the top-level key down. A key edited back to the live value is no longer an
- * edit. Depends on: BlockDataPlan.diff. Used by: EntityDataSession, ItemDataSession, BlockDataSession. Client thread
+ * edit. The value a key had when it was first touched is kept too (before), for a player's data, where only what the
+ * edit itself changed may be sent (PlayerDataPlan). Depends on: BlockDataPlan.diff. Used by: EntityDataSession, ItemDataSession, BlockDataSession. Client thread
  * only.
  */
 final class TagEdits {
     private final Map<String, NbtElement> set = new LinkedHashMap<>();
     private final Set<String> removed = new LinkedHashSet<>();
+    /** The live value of each touched key when it was first touched, null for a key the tag lacked. */
+    private final Map<String, NbtElement> base = new HashMap<>();
 
     boolean dirty() { return !set.isEmpty() || !removed.isEmpty(); }
 
@@ -34,6 +37,27 @@ final class TagEdits {
         var out = new LinkedHashSet<>(set.keySet());
         out.addAll(removed);
         return out;
+    }
+
+    /** The touched keys as they were when first touched; a key the tag lacked is missing. */
+    NbtCompound before() {
+        var out = new NbtCompound();
+        for (String k : keys()) if (base.get(k) != null) out.put(k, base.get(k).copy());
+        return out;
+    }
+
+    /** The touched keys as the edits want them; a removed key is missing. */
+    NbtCompound after() {
+        var out = new NbtCompound();
+        for (var e : set.entrySet()) out.put(e.getKey(), e.getValue().copy());
+        return out;
+    }
+
+    /** Keeps a key's live value at its first touch; called before each edit. */
+    private void touch(NbtCompound live, String top) {
+        if (touched(top)) return;
+        var now = live.get(top);
+        base.put(top, now == null ? null : now.copy());
     }
 
     /** The live tag with the edits on top (a copy). */
@@ -53,6 +77,7 @@ final class TagEdits {
      */
     boolean set(NbtCompound live, List<Object> path, NbtElement value) {
         if (path.isEmpty() || !(path.get(0) instanceof String top)) return false;
+        touch(live, top);
         if (path.size() == 1) {
             set.put(top, value.copy());
             removed.remove(top);
@@ -71,6 +96,7 @@ final class TagEdits {
 
     boolean remove(NbtCompound live, List<Object> path) {
         if (path.isEmpty() || !(path.get(0) instanceof String top)) return false;
+        touch(live, top);
         if (path.size() == 1) {
             set.remove(top);
             if (live.contains(top)) removed.add(top);
@@ -88,6 +114,7 @@ final class TagEdits {
     /** Appends an element to the list at path, making the list (and the compounds above it) when it is missing. */
     boolean add(NbtCompound live, List<Object> path, NbtElement element) {
         if (path.isEmpty() || !(path.get(0) instanceof String top)) return false;
+        touch(live, top);
         NbtElement list;
         if (path.size() == 1) {
             list = editable(live, top);
@@ -110,6 +137,7 @@ final class TagEdits {
     /** Appends a copy of a list's last element, the only kind of element the list is sure to take. */
     boolean grow(NbtCompound live, List<Object> path) {
         if (path.isEmpty() || !(path.get(0) instanceof String top)) return false;
+        touch(live, top);
         NbtElement list = path.size() == 1 ? editable(live, top) : child(container(live, path), path.get(path.size() - 1));
         boolean added = list instanceof NbtList l && !l.isEmpty() && l.add(l.get(l.size() - 1).copy());
         untouch(live, top);
@@ -129,6 +157,7 @@ final class TagEdits {
         keys.addAll(to.getKeys());
         for (String k : keys) {
             NbtElement a = live.get(k), b = to.get(k);
+            touch(live, k);
             if (b == null) removed.add(k);
             else if (!b.equals(a)) set.put(k, b.copy());
         }

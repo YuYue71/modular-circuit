@@ -4,9 +4,11 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.Entity;
 import tw.yuyue.origo.api.*;
 import tw.yuyue.origo.gui.ClickGui;
 import tw.yuyue.origo.gui.CursorLayer;
+import tw.yuyue.origo.play.Act;
 import tw.yuyue.origo.visual.BlockOutline;
 import static tw.yuyue.origo.api.Setting.*;
 
@@ -20,9 +22,13 @@ import static tw.yuyue.origo.api.Setting.*;
  * row drags it anywhere and its bottom edge pulls it longer, both kept for later sessions, and a right click on
  * either puts it back (PanelPlace). Send at once (live, on by default, user decision) sends a switch, a button, a
  * pick or Enter without Apply.
+ * The panel's bars choose what is shown (the crosshair's entity, the player themselves, another player) and put one
+ * existing entity on another (user request); the latter also has a hotkey of its own, entity_data_editor_ride: the
+ * first press takes the passenger under the crosshair, the second what it rides, and aiming at no entity means
+ * the player themselves. The chosen passenger is outlined in green until it rides.
  * Not a cheat: what a player without permission sees is what the server sends them or their own world holds.
  * No default key. Depends on: EntityDataSession, DataPanel, PanelPlace, gui.ClickGui (cursor key, layers),
- * visual.BlockOutline.
+ * visual.BlockOutline, LocalEntities (its tick listener).
  * Registered by Features.
  */
 public final class EntityDataEditor implements ToggleFeature, HudRenderer, WorldRenderer {
@@ -37,6 +43,23 @@ public final class EntityDataEditor implements ToggleFeature, HudRenderer, World
     private final FeatureRegistrar registrar;
     private final PanelPlace place;
     private DataPanel panel;
+
+    /** The riding hotkey; no default key. It needs the editor on, whose tick and outline carry it. */
+    private final ActionFeature ride = new ActionFeature() {
+        public String id() { return "entity_data_editor_ride"; }
+        public String category() { return "tools"; }
+        public boolean listed() { return false; }
+        public String parentId() { return "entity_data_editor"; }
+        public boolean requiresWorld() { return true; }
+        public void execute() {
+            var client = MinecraftClient.getInstance();
+            if (client.player == null) return;
+            if (!active) { Act.tell("mc.ui.data.ride.off_editor"); return; }
+            var aimed = EntityDataSession.pick(client, reach.get());
+            session.riding.press(aimed == null ? client.player : aimed, (bad, text) -> client.player.sendMessage(text, true));
+            session.version++;
+        }
+    };
 
     private EntityDataEditor(FeatureRegistrar registrar) {
         this.registrar = registrar;
@@ -55,6 +78,8 @@ public final class EntityDataEditor implements ToggleFeature, HudRenderer, World
     public static void register(FeatureRegistrar registrar) {
         var editor = new EntityDataEditor(registrar);
         registrar.register(editor);
+        registrar.register(editor.ride);
+        LocalEntities.install();
         ClickGui.addLayer(editor.new Layer());
     }
 
@@ -102,13 +127,22 @@ public final class EntityDataEditor implements ToggleFeature, HudRenderer, World
         panel().render(ctx, -1, -1, false);
     }
 
-    /** The shown entity's hitbox where it is drawn this frame, through walls. */
+    /** The shown entity's hitbox where it is drawn this frame, through walls, and the chosen passenger's. */
     @Override public void renderWorld(WorldRenderContext ctx) {
         var client = MinecraftClient.getInstance();
-        var e = session.entity;
-        if (client.options.hudHidden || client.player == null || e == null || e.isRemoved()) return;
+        if (client.options.hudHidden || client.player == null) return;
+        var rider = session.riding.passenger();
+        if (rider != session.entity) outline(ctx, session.entity, session.outline());
+        outline(ctx, rider, EntityDataSession.RIDER);
+    }
+
+    private static void outline(WorldRenderContext ctx, Entity e, int rgb) {
+        var client = MinecraftClient.getInstance();
+        if (e == null || e.isRemoved()) return;
+        // The player's own box in first person is around the camera: lines across the view, and nothing to find.
+        if (e == client.getCameraEntity() && client.options.getPerspective().isFirstPerson()) return;
         var lerped = e.getLerpedPos(ctx.tickDelta());
-        BlockOutline.draw(ctx, e.getBoundingBox().offset(lerped.subtract(e.getPos())), session.dirty() ? 0xFFB040 : 0x60C8FF);
+        BlockOutline.draw(ctx, e.getBoundingBox().offset(lerped.subtract(e.getPos())), rgb);
     }
 
     private final class Layer implements CursorLayer {

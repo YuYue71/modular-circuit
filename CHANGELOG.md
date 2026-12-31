@@ -1,3 +1,13 @@
+# 4.5.0
+
+- The entity data editor now edits your own data and other players'. New buttons under its title choose what it shows: the entity under the crosshair, yourself, or a nearby player from a list. Editing still needs permission level 2 (operator, or cheats on in singleplayer).
+- On any server you can change a player's inventory, armor, off hand, ender chest, position, look, game mode, XP, effects, attribute base values, tags and spawn point; each goes out as its own vanilla command. Health, hunger, air, fire and abilities such as flight have no command, so they can be changed in singleplayer and your own LAN world, and are read only elsewhere. Read only values are gray and their tooltip says why.
+- Only what you changed is sent, slot by slot, so items the player uses while you edit are not put back or duplicated.
+- The entity data editor can make one existing entity ride another, players and yourself included: show the first and press Passenger, then show the second and press Ride this. The new Entity riding shortcut (no default key) does the same with the crosshair: press at the passenger, then at what it rides; aiming at no entity means yourself. Vanilla servers do not let anything ride a player; it works in singleplayer, your own LAN world and servers with a mod that allows it.
+- Value hints now explain game modes, effect levels and durations, and a few other values.
+- The entity, block and item data editors look calmer: choices are a strip of tabs with the chosen one underlined, value fields keep a faint edge until you point at them, and Apply is filled only while there is something to send. The strip before the entity's name has the color of its outline in the world, and the player list shows faces.
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.4.0
 
 - Elytra experience has a new flight HUD, drawn in lines of its own instead of the game's font. Two square panels stand in depth at the lower left and right: speed, a graph of the last seconds and the firework hold on one, altitude, an artificial horizon and the speed stages up to the hyperspace jump on the other. Around the edges are a compass, a gauge of how fast your speed grows or falls with the distance flown, a ladder of heights and a cockpit frame. The gauge warns you when the elytra or the rockets run low.
