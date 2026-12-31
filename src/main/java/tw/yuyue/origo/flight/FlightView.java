@@ -31,12 +31,10 @@ import tw.yuyue.origo.play.Freecam;
  * Radial blur and speed lines: from about a fifth of Mach 1, growing slowly past it, times their settings; while
  * the speed climbs (accelLevel, from FlightState's accel) they, and the FOV, open further, so speeding up reads as
  * tension and not only the speed reached (user decision 2026-12-30).
- * Space collapse (user decision 2026-12-30): from COLLAPSE_FROM (Mach 3 731, where the trail turns blue) to full at
- * COLLAPSE_FULL (Mach 30 000, about the top speed inside the world border), on the log of Mach eased out so most
- * of it comes early (user report 2026-12-30: too weak at the speeds reached), times its setting; FlightGl draws it,
- * as a smear toward the aim or the player (user decision 2026-12-30). As it grows the fisheye and the radial blur
- * fade (COLLAPSE_HIDES), as all three work on the same frame and stacked they blur it (user report 2026-12-30: the
- * screen blurred badly at speed).
+ * Hyperspace jump (HyperJump; user request 2026-12-31, in place of the space collapse of 2026-12-30): its FOV comes
+ * on top outside the smoothing, so the punch at its flash snaps (HyperJump.fov), and while it holds the screen the
+ * fisheye and the radial blur fade (JUMP_HIDES), as they work on the same frame and stacked they blur it (user
+ * report 2026-12-30: the screen blurred badly at speed); FlightGl draws the jump itself.
  * Plasma (plasma, user decision 2026-12-30): from PLASMA_FROM (Mach 6, hypersonic) to full at PLASMA_FULL, the
  * first person view gets the hot sheath's edge glow (FlightGl); FlightFx draws the nose glow for everyone else.
  * G-force vision (g_vision, user decision 2026-12-30): the turn rate of the flight direction, weighted by the speed
@@ -45,7 +43,7 @@ import tw.yuyue.origo.play.Freecam;
  * at half strength in third person, where the camera is not the pilot's eyes; never under Freecam.
  * The pitch lock (PitchLock) runs here too, first, as it must write the look after the mouse and before the camera.
  * Nothing here changes velocity.
- * Depends on: FlightState, BarrelRoll, PitchLock, FireworkBoost, Freecam, Act. Mixins: FlightRenderMixin, FlightBankMixin.
+ * Depends on: FlightState, BarrelRoll, PitchLock, FireworkBoost, HyperJump, Freecam, Act. Mixins: FlightRenderMixin, FlightBankMixin.
  */
 public final class FlightView {
     private FlightView() {}
@@ -56,15 +54,13 @@ public final class FlightView {
     private static float autoBankRoll, manualRollDeg;
     private static float lastPlayerYaw;
     private static boolean hasLastYaw;
-    private static float dynamicFovOffset, fisheyeAmount, radialAmount, lineAmount, collapseAmount, plasmaAmount, gAmount;
+    private static float dynamicFovOffset, fisheyeAmount, radialAmount, lineAmount, plasmaAmount, gAmount;
     /** Mach numbers where the plasma starts and where it is full. */
     private static final double PLASMA_FROM = 6.0, PLASMA_FULL = 25.0;
     /** Turn rates in radians a second, at Mach 1 or faster, where the G-force vision starts and where it is full. */
     private static final double G_FROM = 1.4, G_FULL = 3.6;
-    /** Mach numbers where the space collapse starts and where it is full. */
-    private static final double COLLAPSE_FROM = 3731.0, COLLAPSE_FULL = 30000.0;
-    /** Share of the fisheye and the radial blur a full collapse takes away. */
-    private static final float COLLAPSE_HIDES = 0.85f;
+    /** Share of the fisheye and the radial blur the hyperspace jump takes away while it holds the screen. */
+    private static final float JUMP_HIDES = 0.85f;
     /** Firework push kick: the impulse, the envelope that follows it fast, and what it adds this frame. */
     private static float kick, kickEnvelope, kickFovDeg, kickBlur;
     /**
@@ -88,7 +84,7 @@ public final class FlightView {
 
     public static void reset() {
         autoBankRoll = manualRollDeg = 0;
-        dynamicFovOffset = fisheyeAmount = radialAmount = lineAmount = collapseAmount = plasmaAmount = gAmount = 0;
+        dynamicFovOffset = fisheyeAmount = radialAmount = lineAmount = plasmaAmount = gAmount = 0;
         kick = kickEnvelope = kickFovDeg = kickBlur = 0;
         motionDir = null;
         SpeedLines.reset();
@@ -114,16 +110,15 @@ public final class FlightView {
         return getSmoothedBankRoll();
     }
 
-    public static float getDynamicFovOffset() { return ElytraExperience.on() ? dynamicFovOffset + kickFovDeg : 0; }
+    public static float getDynamicFovOffset() {
+        return ElytraExperience.on() ? dynamicFovOffset + kickFovDeg + HyperJump.fov() : 0;
+    }
 
     /** Fisheye strength for the post pass, 0 (none) to FISHEYE_MAX. */
     public static float fisheye() { return ElytraExperience.on() ? fisheyeAmount : 0; }
 
     /** Radial blur strength for the post pass, 0 (none) to 2.5, with the firework kick's pulse. */
     public static float radialBlur() { return ElytraExperience.on() ? Math.min(2.5f, radialAmount + kickBlur) : 0; }
-
-    /** Space collapse strength for the post pass, 0 (none) to 2. */
-    public static float spaceCollapse() { return ElytraExperience.on() ? collapseAmount : 0; }
 
     /** The first person plasma glow for the post pass, 0 (none) to 1. */
     public static float plasma() { return ElytraExperience.on() ? plasmaAmount : 0; }
@@ -250,7 +245,6 @@ public final class FlightView {
         float targetFisheye = 0.0f;
         float targetRadial = 0.0f;
         float targetLines = 0.0f;
-        float targetCollapse = 0.0f;
         float targetPlasma = 0.0f;
         float targetG = 0.0f;
         boolean firstPerson = client.options.getPerspective().isFirstPerson();
@@ -285,15 +279,10 @@ public final class FlightView {
                 if (lineStrength > 0.01f)
                     targetLines = (MathHelper.clamp((speedNorm - 0.15f) / 0.6f, 0.0f, 1.0f)
                             + Math.min(0.8f, supersonic * 0.2f) + push * 0.7f) * lineStrength;
-                float collapseStrength = (float) MathHelper.clamp(cfg.spaceCollapse, 0.0, 2.0);
                 double mach = state.smoothedSpeedBps / Math.max(1.0, cfg.machSpeedBlocksPerSec);
-                // Written so a NaN speed gives no collapse.
-                if (collapseStrength > 0.01f && mach > COLLAPSE_FROM) {
-                    float t = (float) Math.min(1.0, Math.log(mach / COLLAPSE_FROM) / Math.log(COLLAPSE_FULL / COLLAPSE_FROM));
-                    // Eased out, so it is strong soon after the start: about 0.8 at Mach 9 000.
-                    float level = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-                    targetCollapse = level * collapseStrength;
-                    float keep = 1.0f - COLLAPSE_HIDES * Math.min(1.0f, targetCollapse);
+                float jump = HyperJump.hold() * (float) Math.min(1.0, MathHelper.clamp(cfg.jumpStrength, 0.0, 2.0));
+                if (jump > 0.0f) {
+                    float keep = 1.0f - JUMP_HIDES * jump;
                     targetFisheye *= keep;
                     targetRadial *= keep;
                     kickBlur *= keep;
@@ -344,8 +333,6 @@ public final class FlightView {
         if (fisheyeAmount < 0.002f) fisheyeAmount = 0.0f;
         radialAmount += (targetRadial - radialAmount) * (1.0f - (float) Math.exp(-6.0f * dt));
         if (radialAmount < 0.002f) radialAmount = 0.0f;
-        collapseAmount += (targetCollapse - collapseAmount) * (1.0f - (float) Math.exp(-3.0f * dt));
-        if (collapseAmount < 0.002f) collapseAmount = 0.0f;
         lineAmount += (targetLines - lineAmount) * (1.0f - (float) Math.exp(-4.0f * dt));
         if (lineAmount < 0.005f) lineAmount = 0.0f;
         plasmaAmount += (targetPlasma - plasmaAmount) * (1.0f - (float) Math.exp(-3.0f * dt));

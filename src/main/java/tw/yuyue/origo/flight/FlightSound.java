@@ -38,6 +38,11 @@ import java.util.UUID;
  * over the layers' own fade of about 0.3 s, with a gap (HIGH_ON, HIGH_OFF), as two loops of one pitch played
  * together would beat against each other wherever the flight held that speed.
  * With boom_slowmo the layers hush for the slow motion right after the local boom, so the crack stands alone.
+ * The hyperspace jump (HyperJump, user request 2026-12-31: the sound to hit as hard as the look), all self-made
+ * (flight/jump*.ogg, flight/hyperspace.ogg): a hum loop that climbs with the charge (JUMP_CHARGE), the jump itself as
+ * one shot cut to HyperJump's timeline (JUMP: the inrush, a pulse for each gate ring, a hush, the burst at the flash
+ * and its tail), under the flash vanilla's warden boom and thunder pitched low, a roaring loop while in hyperspace
+ * (HYPERSPACE) and a shot for the exit (JUMP_EXIT); the other layers duck meanwhile (HyperJump.duck).
  * Onlookers (observer_sound, user decision 2026-12-30), for other players as sound travels at mach_speed: a boom
  * arrives after its distance at that speed, as the double crack of an N-wave; a supersonic flyer is silent until its
  * Mach cone sweeps over the listener, which brings its boom; and the nearest flyers get a wind loop whose pitch the
@@ -52,7 +57,7 @@ import java.util.UUID;
  * over 16 blocks. At speed the listener runs ahead of a sound set at the player by up to a tick of flight, 294
  * blocks at Mach 18, so the mono wind and shriek were silent most of the time (user report 2026-12-30: no shriek)
  * and the boom left behind at its spot was cut off within about 70 ms; the stereo jet and roar are never placed.
- * Depends on: FlightState, FlightView, FlightConfig. Client thread only.
+ * Depends on: FlightState, FlightView, FlightConfig, HyperJump. Client thread only.
  */
 public final class FlightSound {
 
@@ -63,11 +68,18 @@ public final class FlightSound {
     public static final SoundEvent SONIC_BOOM = SoundEvent.of(new Identifier("origo", "flight_sonic_boom"));
     public static final SoundEvent TEAR = SoundEvent.of(new Identifier("origo", "flight_tear"));
     public static final SoundEvent TEAR_HIGH = SoundEvent.of(new Identifier("origo", "flight_tear_high"));
+    public static final SoundEvent JUMP = SoundEvent.of(new Identifier("origo", "flight_jump"));
+    public static final SoundEvent JUMP_CHARGE = SoundEvent.of(new Identifier("origo", "flight_jump_charge"));
+    public static final SoundEvent HYPERSPACE = SoundEvent.of(new Identifier("origo", "flight_hyperspace"));
+    public static final SoundEvent JUMP_EXIT = SoundEvent.of(new Identifier("origo", "flight_jump_exit"));
 
     private static FlightLoopSound windSound;
     private static FlightLoopSound jetSound;
     private static FlightLoopSound superSound;
     private static FlightLoopSound tearSound, tearHighSound;
+    private static FlightLoopSound chargeSound, hyperSound;
+    /** The jump's one shot while it may still be stopped (a jump cancelled before its flash). */
+    private static SoundInstance jumpShot;
     /** Whether the shriek plays on its octave-up loop (TEAR_HIGH), with the gap HIGH_ON to HIGH_OFF. */
     private static boolean shriekHigh;
 
@@ -151,6 +163,14 @@ public final class FlightSound {
             tearHighSound = new FlightLoopSound(TEAR_HIGH, player, LoopLayer.TEAR_HIGH);
             client.getSoundManager().play(tearHighSound);
         }
+        if (cfg.hyperJump && (chargeSound == null || chargeSound.isDone())) {
+            chargeSound = new FlightLoopSound(JUMP_CHARGE, player, LoopLayer.CHARGE);
+            client.getSoundManager().play(chargeSound);
+        }
+        if (cfg.hyperJump && (hyperSound == null || hyperSound.isDone())) {
+            hyperSound = new FlightLoopSound(HYPERSPACE, player, LoopLayer.HYPER);
+            client.getSoundManager().play(hyperSound);
+        }
         float shriek = shriekPitch(state.smoothedSpeedBps / Math.max(10.0, cfg.machSpeedBlocksPerSec));
         if (shriek >= HIGH_ON) shriekHigh = true;
         else if (shriek < HIGH_OFF) shriekHigh = false;
@@ -180,6 +200,34 @@ public final class FlightSound {
         client.getSoundManager().play(atListener(SONIC_BOOM, 1.0f, 1.0f));
         client.getSoundManager().play(atListener(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER,
                 0.70f, 0.58f));
+    }
+
+    /** HyperJump, at the jump: its one shot, which holds the whole run up to the flash and the burst's tail. */
+    static void playJump(MinecraftClient client) {
+        if (client.world == null || !FlightConfig.get().enableSonicBoomSound) return;
+        jumpShot = atListener(JUMP, 1.0f, 1.0f);
+        client.getSoundManager().play(jumpShot);
+    }
+
+    /** HyperJump, at the flash: vanilla's warden boom and thunder pitched low under the jump's own burst. */
+    static void playJumpBang(MinecraftClient client) {
+        jumpShot = null;
+        if (client.world == null || !FlightConfig.get().enableSonicBoomSound) return;
+        client.getSoundManager().play(atListener(net.minecraft.sound.SoundEvents.ENTITY_WARDEN_SONIC_BOOM, 1.0f, 0.55f));
+        client.getSoundManager().play(atListener(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER,
+                0.8f, 0.5f));
+    }
+
+    /** HyperJump, at the exit from hyperspace: the drop back. */
+    static void playJumpExit(MinecraftClient client) {
+        if (client.world == null || !FlightConfig.get().enableSonicBoomSound) return;
+        client.getSoundManager().play(atListener(JUMP_EXIT, 1.0f, 1.0f));
+    }
+
+    /** HyperJump, a jump cancelled before its flash: its one shot stops, so the burst inside it never plays. */
+    static void stopJump(MinecraftClient client) {
+        if (jumpShot != null) client.getSoundManager().stop(jumpShot);
+        jumpShot = null;
     }
 
     /** A one-shot at the listener with no fall-off, in the players category. */
@@ -336,10 +384,19 @@ public final class FlightSound {
             client.getSoundManager().stop(tearHighSound);
             tearHighSound = null;
         }
+        if (chargeSound != null) {
+            client.getSoundManager().stop(chargeSound);
+            chargeSound = null;
+        }
+        if (hyperSound != null) {
+            client.getSoundManager().stop(hyperSound);
+            hyperSound = null;
+        }
+        stopJump(client);
     }
 
     private enum LoopLayer {
-        WIND, JET, SUPERSONIC, TEAR, TEAR_HIGH
+        WIND, JET, SUPERSONIC, TEAR, TEAR_HIGH, CHARGE, HYPER
     }
 
     private static final class FlightLoopSound extends MovingSoundInstance {
@@ -433,6 +490,16 @@ public final class FlightSound {
                         targetVol = shriekHigh ? shriekVol : 0.0f;
                         targetPitch = MathHelper.clamp(shriek * 0.5f, 0.5f, 2.0f);
                     }
+                    case CHARGE -> {
+                        // The hyperspace jump's hum, climbing with the charge (HyperJump).
+                        targetVol = HyperJump.chargeVolume();
+                        targetPitch = MathHelper.clamp(HyperJump.chargePitch(), 0.5f, 2.0f);
+                    }
+                    case HYPER -> {
+                        // The roar of hyperspace, while the tunnel shows (HyperJump).
+                        targetVol = HyperJump.hyperVolume();
+                        targetPitch = 1.0f;
+                    }
                     default -> {
                         targetVol = 0.0f;
                         targetPitch = 1.0f;
@@ -444,7 +511,11 @@ public final class FlightSound {
             float sinceBoom = FlightState.getLocalSecondsSinceBoom();
             boolean hush = cfg.boomSlowmo && sinceBoom >= 0.0f && sinceBoom < FlightState.SLOW_S + 0.05f;
             if (hush) targetVol *= 0.15f;
-            this.volume += (targetVol - this.volume) * (hush ? 0.8f : 0.22f);
+            // The jump's own layers follow its timeline closely (the hum stops right before the flash); the others
+            // make way for it.
+            boolean jumpLayer = layer == LoopLayer.CHARGE || layer == LoopLayer.HYPER;
+            if (!jumpLayer) targetVol *= HyperJump.duck();
+            this.volume += (targetVol - this.volume) * (hush || jumpLayer ? 0.8f : 0.22f);
             this.pitch += (targetPitch - this.pitch) * 0.20f;
             if (this.volume < 0.004f) this.volume = 0.004f;
         }

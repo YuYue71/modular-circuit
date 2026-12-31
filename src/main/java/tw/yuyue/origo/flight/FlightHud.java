@@ -17,11 +17,12 @@ import net.minecraft.util.math.RotationAxis;
  * LOAD while the load limit holds the boost back because the map ahead has not loaded, CRUISE during the hyperspeed
  * cruise, BRAKE while sneak brakes),
  * a ring with the artificial horizon and heading, and on the right the altitude with the vertical speed. A banner
- * flashes at each sonic boom with the whole Mach number reached.
+ * flashes at each sonic boom with the whole Mach number reached, and a larger one at the hyperspace jump's flash
+ * (HyperJump) with the Mach number it jumped at.
  *
  * How: drawn in Origo's HUD dispatch, so the master switch, F1 and the overlay hide key hide it with the rest. It
  * shows while the local player flies and for a moment after, while its speed fades.
- * Depends on: FlightState, FlightView, FireworkBoost, FlightTextures, FlightConfig. Render thread only.
+ * Depends on: FlightState, FlightView, FireworkBoost, HyperJump, FlightTextures, FlightConfig. Render thread only.
  */
 public final class FlightHud {
     public static void render(DrawContext context, float tickDelta) {
@@ -258,7 +259,27 @@ public final class FlightHud {
                         sw / 2, sh / 5, bannerCol);
             }
         }
+
+        // Hyperspace jump banner: in from the flash, held, then faded out over JUMP_BANNER_S, drawn larger and below
+        // the sonic boom banner so both read when they meet.
+        float sinceFlash = HyperJump.sinceFlash();
+        if (sinceFlash >= 0.0f && sinceFlash < JUMP_BANNER_S) {
+            float alpha = Math.min(1.0f, sinceFlash / 0.12f)
+                    * MathHelper.clamp((JUMP_BANNER_S - sinceFlash) / 0.6f, 0.0f, 1.0f);
+            int a = (int) (alpha * 255.0f);
+            if (a > 8) {
+                String text = "HYPERSPACE · MACH " + Math.round(FlightConfig.get().jumpMach);
+                m.push();
+                m.translate(sw / 2.0f, sh / 5.0f + 14.0f, 0.0f);
+                m.scale(1.5f, 1.5f, 1.0f);
+                context.drawCenteredTextWithShadow(tr, text, 0, 0, (a << 24) | 0xBFE6FF);
+                m.pop();
+            }
+        }
     }
+
+    /** Seconds the hyperspace jump banner shows from the jump's flash. */
+    private static final float JUMP_BANNER_S = 1.6f;
 
     private static void drawGlowingPill(DrawContext context, int x, int y, int w, int h, int bg, int border) {
         // Chamfered pill shape (1px cut corners for sleek futuristic look)

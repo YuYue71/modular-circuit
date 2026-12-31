@@ -22,8 +22,8 @@ import java.util.UUID;
  * World effects of the Elytra experience for every flying player the client sees: the comet plume (an outer dust
  * tail, a bright ion core and a glowing head), elytra wingtip contrails, Mach diamonds above Mach 1, the sonic boom
  * shockwave rings and the vapor cone at each whole Mach number; the trail glow; the local player's speed lines
- * (SpeedLines); and the full-screen pass for the local sonic boom, the speed fisheye, the radial blur and the space
- * collapse (renderPost).
+ * (SpeedLines); and the full-screen pass for the local sonic boom, the speed fisheye, the radial blur and the
+ * hyperspace jump (renderPost, HyperJump).
  * Past Mach 1 the plume, contrails, glow and diamonds keep growing with FlightState's surge, and with trail_color on
  * every trail point takes the Mach color of the speed it was laid at (StarColor), so a speed-up shows as a gradient.
  * With top_trail set to the lightning, jagged arcs crackle along the plume from the lightning's speed (emitLightning).
@@ -40,8 +40,8 @@ import java.util.UUID;
  * The trail bands start narrow at the live head (emitTrailRibbon), so they meet the round plume head without a step.
  * The head's light (the plume head, the plasma, the hypersonic diamonds) takes the speed's color with trail_color
  * (StarColor.head), and the boom's flash goes with its flyer (emitBoomFlash).
- * Depends on: FlightState, FlightGl, FlightTextures, FlightView, FlightConfig, Freecam; Iris API by reflection when
- * present.
+ * Depends on: FlightState, FlightGl, FlightTextures, FlightView, FlightConfig, HyperJump, Freecam; Iris API by
+ * reflection when present.
  * Render thread only.
  */
 public final class FlightFx {
@@ -120,8 +120,21 @@ public final class FlightFx {
     private static final float VAPOR_SIZE = 1.15f, VAPOR_LENGTH = 0.74f, VAPOR_ALPHA = 0.86f;
 
     private static final FlightGl.Batch BATCH = new FlightGl.Batch();
-    /** Space collapse: radius in blocks kept clear around the player's center in third person, the body and wings. */
-    private static final float COLLAPSE_CLEAR = 0.6f;
+    /** Hyperspace jump: radius in blocks kept clear around the player's center in third person, the body and wings. */
+    private static final float JUMP_CLEAR = 0.6f;
+    /** HyperJump.uniforms' numbers for the screen pass, filled each frame. */
+    private static final float[] JUMP = new float[12];
+    /** Farthest the jump's center may sit from the screen's center, in screen heights (side on it runs to infinity). */
+    private static final float JUMP_REACH = 3.0f;
+    /** The flight direction the jump last centered on, kept for its exit after the flight has ended. */
+    private static Vec3d jumpDir;
+    /** The side the jump's center is on, 1 ahead or -1 behind, and whether this jump has picked it yet. */
+    private static float jumpSide = 1.0f;
+    private static boolean jumpSideSet;
+    /** Real time the side last flipped, -1 for none in this jump. */
+    private static long jumpFlipMs = -1L;
+    /** How far past side on (cosine) the view must turn before the side flips, so it does not flicker there. */
+    private static final float SIDE_MARGIN = 0.05f;
 
     /** cos (row 0) and sin (row 1) at n + 1 even steps round a circle, the last one back at the start. */
     private static double[][] circle(int n) {
@@ -409,7 +422,8 @@ public final class FlightFx {
      * the front, as when free look turns the camera sideways, since streams from the aim would then point wrong.
      * The boom runs on its own clock (FlightState.getLocalBoomClock), slowed at first with boom_slowmo, which also
      * lets the shown frame linger for ECHO_S seconds of real time, in either view; the plasma glow and the G-force
-     * vision come from FlightView.
+     * vision come from FlightView, the hyperspace jump from HyperJump, in either view (user request 2026-12-31: in
+     * place of the space collapse, which had both).
      */
     public static void renderPost(WorldRenderContext context) {
         FlightConfig cfg = FlightConfig.get();
@@ -448,29 +462,45 @@ public final class FlightFx {
             float t = MathHelper.clamp((facing - 0.15f) / 0.4f, 0.0f, 1.0f);
             radial *= t * t * (3.0f - 2.0f * t);
         }
-        // Space collapse: on the crosshair in first person; in third person (or Freecam) around the local player as
-        // it shows on screen, with its own size kept clear, fading out as the player leaves the screen.
-        float collapse = FlightView.spaceCollapse();
-        float collapseX = 0.5f, collapseY = 0.5f, collapseCore = 0.0f;
-        if (collapse > 0.001f && client.player != null
-                && (!client.options.getPerspective().isFirstPerson() || Freecam.active())) {
-            Vec3d at = getInterpolatedCenter(client.player, context.tickDelta()).subtract(context.camera().getPos());
-            Vector4f v = new Vector4f((float) at.x, (float) at.y, (float) at.z, 1.0f);
-            context.matrixStack().peek().getPositionMatrix().transform(v);
-            float depth = -v.z;
-            // Behind or right at the camera there is no point on screen to center on.
-            if (depth < 0.5f) collapse = 0.0f;
+        // Hyperspace jump: centered where the flight direction meets the screen, or looking back where the way
+        // behind does (user report 2026-12-31: centered on the screen it turned with the view under Freecam, and
+        // ahead and behind looked the same); in third person (or Freecam) the local player stays clear where it shows.
+        boolean jumpOn = HyperJump.visible();
+        float jumpX = 0.5f, jumpY = 0.5f, clearX = 0.0f, clearY = 0.0f, clearR = 0.0f;
+        if (jumpOn) {
+            HyperJump.uniforms(JUMP);
+            Vec3d dir = FlightView.motionDir();
+            if (dir != null) jumpDir = dir;
+            else if (jumpDir == null && client.player != null) jumpDir = client.player.getRotationVec(context.tickDelta());
+            if (jumpDir != null) jumpCenter(context, jumpDir);
             else {
-                context.projectionMatrix().transform(v);
-                collapseX = 0.5f + 0.5f * v.x / v.w;
-                collapseY = 0.5f + 0.5f * v.y / v.w;
-                // m11 is 1 / tan(fov / 2): a radius at this depth over the screen's height.
-                collapseCore = 0.5f * COLLAPSE_CLEAR * context.projectionMatrix().m11() / depth;
-                float off = Math.max(Math.abs(collapseX - 0.5f), Math.abs(collapseY - 0.5f)) - 0.5f;
-                collapse *= 1.0f - MathHelper.clamp(off / 0.15f, 0.0f, 1.0f);
+                JUMP[10] = 1.0f;
+                JUMP[11] = 1.0f;
             }
+            jumpX = JUMP_AT[0];
+            jumpY = JUMP_AT[1];
+            if (client.player != null && (!client.options.getPerspective().isFirstPerson() || Freecam.active())) {
+                Vec3d at = getInterpolatedCenter(client.player, context.tickDelta()).subtract(context.camera().getPos());
+                Vector4f v = new Vector4f((float) at.x, (float) at.y, (float) at.z, 1.0f);
+                context.matrixStack().peek().getPositionMatrix().transform(v);
+                float depth = -v.z;
+                if (depth >= 0.5f) {
+                    context.projectionMatrix().transform(v);
+                    float x = 0.5f + 0.5f * v.x / v.w, y = 0.5f + 0.5f * v.y / v.w;
+                    if (x >= -0.2f && x <= 1.2f && y >= -0.2f && y <= 1.2f) {
+                        clearX = x;
+                        clearY = y;
+                        // m11 is 1 / tan(fov / 2): a radius at this depth over the screen's height.
+                        clearR = 0.5f * JUMP_CLEAR * context.projectionMatrix().m11() / depth;
+                    }
+                }
+            }
+        } else {
+            jumpDir = null;
+            jumpSideSet = false;
+            jumpFlipMs = -1L;
         }
-        if (!boomActive && buildup <= 0.01f && fisheye <= 0.001f && radial <= 0.001f && collapse <= 0.001f
+        if (!boomActive && buildup <= 0.01f && fisheye <= 0.001f && radial <= 0.001f && !jumpOn
                 && plasma <= 0.001f && Math.abs(gForce) <= 0.001f && echo <= 0.001f) {
             FlightGl.resetEcho();
             return;
@@ -478,9 +508,57 @@ public final class FlightFx {
         float rippleTime = boomActive ? (secSinceBoom / 0.95f) : 2.0f;
         float intensity = boomOn ? (float) MathHelper.clamp(cfg.sonicBoomIntensity, 0.0, 5.0) : 0.0f;
         float timeSec = (client.world.getTime() + context.tickDelta()) * 0.05f;
+        // A jump that has nothing to show leaves JUMP at zero (strength 0 in JumpB keeps the pass's jump off).
+        if (!jumpOn) java.util.Arrays.fill(JUMP, 0.0f);
         FlightGl.renderSonicBoomPost(intensity, rippleTime, timeSec, boomActive ? 0.0f : buildup, fisheye,
-                Math.max(0.0f, radial), 0.5f, 0.5f, collapse, collapseX, collapseY, collapseCore,
-                (float) MathHelper.clamp(cfg.collapseRange, 0.1, 3.0), plasma, TINT, gForce, echo);
+                Math.max(0.0f, radial), 0.5f, 0.5f, jumpX, jumpY, clearX, clearY, clearR, JUMP, plasma, TINT, gForce,
+                echo);
+    }
+
+    /** The jump's center for this frame (frame coordinates, y up), written by jumpCenter. */
+    private static final float[] JUMP_AT = {0.5f, 0.5f};
+
+    /**
+     * Where the flight direction dir meets the screen, into JUMP_AT, with JUMP[10] the side the view looks (1 ahead,
+     * -1 back, centering on the way behind) and JUMP[11] the jump's strength there, which dips for a moment when the
+     * side flips. A direction is a point at infinity (w = 0), so the camera's translation drops out and the
+     * projection's divide by -z gives its place; side on that runs off to infinity, so the center is held within
+     * JUMP_REACH, where the lines stream across the screen almost in parallel. Side on it stays at full strength (user
+     * report 2026-12-31: faded out there, the tunnel vanished in a side view with free look); the side flips only
+     * SIDE_MARGIN past side on, and the dip covers the lines and the tunnel taking a new pattern round the new center.
+     */
+    private static void jumpCenter(WorldRenderContext context, Vec3d dir) {
+        Vector4f d = new Vector4f((float) dir.x, (float) dir.y, (float) dir.z, 0.0f);
+        context.matrixStack().peek().getPositionMatrix().transform(d);
+        float len = (float) Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        // The view looks down -Z: facing is the cosine between the flight and the view.
+        float facing = len > 1e-6f ? -d.z / len : 1.0f;
+        long now = System.currentTimeMillis();
+        if (!jumpSideSet) {
+            jumpSide = facing >= 0.0f ? 1.0f : -1.0f;
+            jumpSideSet = true;
+        } else if (jumpSide * facing < -SIDE_MARGIN) {
+            jumpSide = -jumpSide;
+            jumpFlipMs = now;
+        }
+        float side = jumpSide;
+        d.mul(side);
+        if (-d.z < 1e-4f * Math.max(len, 1e-6f)) d.z = -1e-4f * Math.max(len, 1e-6f);
+        d.w = 0.0f;
+        context.projectionMatrix().transform(d);
+        float x = 0.5f + 0.5f * d.x / d.w, y = 0.5f + 0.5f * d.y / d.w;
+        MinecraftClient client = MinecraftClient.getInstance();
+        float aspect = (float) client.getWindow().getFramebufferWidth() / Math.max(1, client.getWindow().getFramebufferHeight());
+        float dx = (x - 0.5f) * aspect, dy = y - 0.5f;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        if (dist > JUMP_REACH) {
+            dx *= JUMP_REACH / dist;
+            dy *= JUMP_REACH / dist;
+        }
+        JUMP_AT[0] = 0.5f + dx / aspect;
+        JUMP_AT[1] = 0.5f + dy;
+        JUMP[10] = side;
+        JUMP[11] = jumpFlipMs < 0L ? 1.0f : 0.35f + 0.65f * (float) smoothstep(0.0, 0.3, (now - jumpFlipMs) / 1000.0);
     }
 
     private static List<FlightState.TrailPoint> buildInterpolatedTrail(

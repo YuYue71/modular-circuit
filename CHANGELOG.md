@@ -1,3 +1,11 @@
+# 4.3.0
+
+- Elytra experience: add the hyperspace jump, at Mach 8000 by default. From 80% of that speed the charge builds: stars gather ahead, the view tightens and a hum climbs. Reaching it pulls the whole frame toward the point you fly to, the stars stretch into lines, rings of light rush past, and a blue-white flash with a blast louder than the sonic boom opens the hyperspace tunnel. Dropping below 85% of the speed brings you back out with a flash of its own.
+- The tunnel lies along your flight, not your view: with free look or the camera pulled back you see it from the side or looking back too. Your trails and their lightning stay visible over it, and in third person the space around your character stays clear.
+- It replaces the space collapse, whose two settings are gone. Its own are in Elytra experience's appearance settings: Hyperspace jump turns it on or off, Jump strength sets how strong it looks, and Jump Mach sets the speed it jumps at. It flashes brightly; turn it off, or lower the strength, if that bothers you.
+- The jump is an effect only: it changes neither your speed nor where you fly.
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.2.0
 
 - Elytra experience: on a multiplayer server your speed still stays under Mach 1 (314 blocks per second), unless the server runs High Speed Chunk Guard 1.1.0 or newer and opens a speed with its `client-speed-limit` setting. Origo then takes that server's limit instead, or no limit at all, while your own Speed limit still holds; without it nothing changes. Limit speed to map loading stands aside on such a server, since the server sends no terrain along a fast flight.
