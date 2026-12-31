@@ -29,6 +29,8 @@ import tw.yuyue.origo.gui.theme.Ui.*;
  * but not changed, and the foot has Copy alone.
  * Height: the panel shrinks to its rows within the room it is given, or takes the height the player dragged its
  * bottom edge to (user decision: the panels can be pulled longer to show more at once; PanelPlace keeps it).
+ * Bars (the entity editor): tabs under the title for what is shown and buttons under the heading for what to do with
+ * it, from the subject; the subject can also put rows of its own in the list's place (the players to choose from).
  * The foot line shows the last result, else on the HUD the cursor key, else the subject's quiet hint (the item
  * editor's lock, user decision: easy to come across, not loud).
  * Widgets are positioned every frame, and the pointer acts on the positions of the last frame drawn.
@@ -48,6 +50,10 @@ final class DataPanel {
         @Nullable Object target();
         /** The line under the title: what is shown, with a lock mark and the count of edits. */
         String heading();
+        /** What follows the heading, quieter, at the right end of its line, as far as it fits; empty for nothing. */
+        default String detail() { return ""; }
+        /** The color the shown thing is outlined with in the world, as a strip before the heading; 0 for none. */
+        default int mark() { return 0; }
         /** Info rows above the tag: where the data comes from, read only, loading. */
         List<Text> notes();
         /** The tag shown: the live tag with the edits on top; null while there is none. */
@@ -68,7 +74,19 @@ final class DataPanel {
         @Nullable String copyText();
         /** Copy happened: the subject words the note. */
         void copied(String text);
+        /** What the panel can follow, a strip of tabs under the title; asked for once, when the panel is made. */
+        default List<Choice> views() { return List.of(); }
+        /** What to do with the shown thing, buttons under the heading; asked for once, as above. */
+        default List<Choice> actions() { return List.of(); }
+        /** Puts the subject's own rows in the tag's place; false to list the tag. */
+        default boolean rows(DataList list) { return false; }
     }
+
+    /** One tab or button of a bar: lit while on, faint while it cannot be used. */
+    record Choice(Text label, Text tip, BooleanSupplier on, BooleanSupplier enabled, Runnable run) {}
+
+    /** A choice and the button made for it. */
+    private record Bar(Choice choice, Button button) {}
 
     private enum Tab { LIST, RAW }
 
@@ -87,6 +105,8 @@ final class DataPanel {
 
     private final Button listTab, rawTab, apply, discard, copy, format;
     private final DataList.ValueField search;
+    /** The tabs, then the actions; both empty for a subject without them. */
+    private final List<List<Bar>> bars = new ArrayList<>();
 
     private int builtVersion = -1;
     private String builtQuery = "";
@@ -116,14 +136,24 @@ final class DataPanel {
             @Override public @Nullable Object focus() { return focus; }
             @Override public void focus(@Nullable Object widget) { DataPanel.this.focus(widget); }
         }, names, live);
-        listTab = (Button) new Button(b("tab_list"), null, () -> tab(Tab.LIST)).style(Style.GHOST).selected(() -> tab == Tab.LIST).size(0, ROW);
-        rawTab = (Button) new Button(b("tab_raw"), null, () -> tab(Tab.RAW)).style(Style.GHOST).selected(() -> tab == Tab.RAW).size(0, ROW);
+        listTab = (Button) new Button(b("tab_list"), null, () -> tab(Tab.LIST)).style(Style.TAB).selected(() -> tab == Tab.LIST).size(0, ROW);
+        rawTab = (Button) new Button(b("tab_raw"), null, () -> tab(Tab.RAW)).style(Style.TAB).selected(() -> tab == Tab.RAW).size(0, ROW);
         apply = (Button) new Button(s::applyLabel, null, s::apply).style(Style.PRIMARY).size(0, BUTTON_H);
         discard = (Button) new Button(b("discard"), null, this::discard).size(0, BUTTON_H);
         copy = (Button) new Button(t(kind + ".copy"), null, this::copy).size(0, BUTTON_H);
         format = (Button) new Button(b("format"), null, this::format).size(0, ROW);
         discard.tip(b("discard_tip"));
         copy.tip(t(kind + ".copy_tip"));
+        for (var choices : List.of(subject.views(), subject.actions())) {
+            var style = bars.isEmpty() ? Style.TAB : Style.NORMAL;
+            var bar = new ArrayList<Bar>();
+            for (var c : choices) {
+                var button = (Button) new Button(c.label, null, c.run).style(style).selected(c.on).size(0, BUTTON_H);
+                button.tip(c.tip);
+                bar.add(new Bar(c, button));
+            }
+            bars.add(bar);
+        }
         search = list.new ValueField("#search", 64);
         search.widget.setPlaceholder(b("search"));
         raw = new EditBoxWidget(client.textRenderer, 0, 0, 200, 100, Text.empty(), Text.empty());
@@ -152,9 +182,12 @@ final class DataPanel {
         x = px;
         y = py;
         int head = ROW + 3 + ROW + ROW + 4;
+        for (var bar : bars) if (!bar.isEmpty()) head += BUTTON_H + 2;
         // The 2 between the body and the foot counts too, so a pulled height comes back as the panel's own.
         int foot = 2 + BUTTON_H + 3 + ROW + 2;
         int room = Math.max(ROW * 3, (chosen > 0 ? Math.min(chosen, ph) : ph) - head - foot);
+        // The panel's own height ends on a whole row; a pulled one follows the pointer.
+        if (chosen <= 0) room -= room % ROW;
         bodyH = tab == Tab.RAW || chosen > 0 ? room : Math.min(room, Math.max(ROW, list.contentHeight()));
         bodyTop = y + head;
         footTop = bodyTop + bodyH + 2;
@@ -186,8 +219,11 @@ final class DataPanel {
         }
         builtApplying = s.applying();
         list.begin(builtQuery);
-        for (Text note : s.notes()) list.info(note, Theme.MUTED);
-        var tag = s.shown();
+        for (Text note : s.notes()) {
+            var color = note.getStyle().getColor();
+            list.info(note, color == null ? Theme.MUTED : 0xFF000000 | color.getRgb());
+        }
+        var tag = s.rows(list) ? null : s.shown();
         if (tag != null) {
             if (tag.isEmpty() && !builtEditable) list.info(b("empty"), Theme.MUTED);
             list.tag(tag, s.shape());
@@ -231,14 +267,15 @@ final class DataPanel {
         int cy0 = y + 2;
         Theme.text(ctx, Theme.fit(Text.translatable(title).getString(), w - 2 * PAD), x + PAD, cy0 + 2, Theme.markAt(x + PAD, cy0));
         int line = cy0 + ROW + 3;
-        Theme.text(ctx, Theme.fit(s.heading(), w - 2 * PAD), x + PAD, line + 2, s.target() != null ? Theme.TEXT : Theme.MUTED);
-        line += ROW;
+        line = bar(ctx, bars.get(0), 0, line, mx, my, interactive);
+        heading(ctx, line);
+        line = bar(ctx, bars.get(1), 2, line + ROW, mx, my, interactive);
         int tw = Math.max(Theme.font().getWidth(b("tab_list").getString()), Theme.font().getWidth(b("tab_raw").getString())) + 8;
         DataList.place(listTab, x + PAD, line + 1, tw);
-        DataList.place(rawTab, x + PAD + tw + 2, line + 1, tw);
+        DataList.place(rawTab, x + PAD + tw, line + 1, tw);
         draw(ctx, listTab, mx, my, interactive);
         draw(ctx, rawTab, mx, my, interactive);
-        int rest = x + PAD + 2 * tw + 6;
+        int rest = x + PAD + 2 * tw + 4;
         if (tab == Tab.LIST) {
             DataList.place(search.node, rest, line + 1, x + w - PAD - rest);
             draw(ctx, search.node, mx, my, interactive);
@@ -250,6 +287,34 @@ final class DataPanel {
         }
         Theme.bar(ctx, x + 1, bodyTop - 2, x + w - 1, bodyTop - 1, Theme.alpha(Theme.EDGE, 0xC0));
         return DataList.hovered(active, mx, my);
+    }
+
+    /** One bar over the panel's width, its buttons gap apart; returns where the next line starts. */
+    private int bar(DrawContext ctx, List<Bar> bar, int gap, int line, int mx, int my, boolean interactive) {
+        if (bar.isEmpty()) return line;
+        int room = w - 2 * PAD + gap, n = bar.size();
+        for (int i = 0; i < n; i++) {
+            var b = bar.get(i);
+            // Ends from the whole width, so the last one meets the panel's edge whatever the remainder.
+            int from = room * i / n, to = room * (i + 1) / n - gap;
+            b.button.enabled = b.choice.enabled.getAsBoolean();
+            DataList.place(b.button, x + PAD + from, line, to - from);
+            draw(ctx, b.button, mx, my, interactive);
+        }
+        return line + BUTTON_H + 2;
+    }
+
+    /** What is shown: its outline's color, its name, and quieter at the right the rest, whole or not at all. */
+    private void heading(DrawContext ctx, int line) {
+        int left = x + PAD, right = x + w - PAD, mark = s.mark();
+        if (mark != 0) {
+            Theme.box(ctx, left, line + 1, 2, ROW - 3, mark);
+            left += 5;
+        }
+        String text = Theme.fit(s.heading(), right - left), detail = s.detail();
+        Theme.text(ctx, text, left, line + 2, s.target() != null ? Theme.TEXT : Theme.MUTED);
+        int from = right - Theme.font().getWidth(detail);
+        if (!detail.isEmpty() && from >= left + Theme.font().getWidth(text) + 6) Theme.text(ctx, detail, from, line + 2, Theme.MUTED);
     }
 
     private @Nullable List<Text> raw(DrawContext ctx, int mx, int my) {
@@ -282,6 +347,8 @@ final class DataPanel {
         if (s.editable() || s.applying() || s.dirty()) {
             int bw = (w - 2 * PAD - 4) / 3;
             apply.enabled = s.canApply() && list.bad.isEmpty() && !(tab == Tab.RAW && rawError != null);
+            // Nothing to apply: a grey button like the others, so the filled one means there is something to send.
+            apply.style(apply.enabled ? Style.PRIMARY : Style.NORMAL);
             discard.enabled = s.dirty() && !s.applying();
             DataList.place(apply, x + PAD, footTop, bw);
             DataList.place(discard, x + PAD + bw + 2, footTop, bw);
