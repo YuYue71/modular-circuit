@@ -31,9 +31,12 @@ import java.util.UUID;
  * view through them (FlightGl.drawRefractBatch, emitMachCone, emitHeatHaze), the hypersonic plasma glows at the nose
  * (emitPlasma), and renderPost hands the screen pass the plasma's edge glow, the G-force vision and the sonic boom's
  * slow motion echo.
+ * From the speed where the trail turns white the flyer shines as a four pointed star (user request 2026-12-31;
+ * star_glow, emitStar).
  * Sizes, strengths and counts are the user's effect lab tuning (2026-12-30) unless a comment says otherwise.
  *
- * How: eight batches of camera-facing ribbons, billboards and rings from FlightState's trails, drawn by FlightGl with
+ * While the hyperspace jump charges, rings form ahead of the player and are flown through (emitGateRings).
+ * How: ten batches of camera-facing ribbons, billboards and rings from FlightState's trails, drawn by FlightGl with
  * FlightTextures at WorldRenderEvents.END. With an Iris shader pack the main depth buffer may not match the
  * composited image any more, so the depth test is off there and the effects draw over everything. The local
  * player's own plume, diamonds, plasma, cone and haze are skipped in first person, where they would fill the screen.
@@ -123,7 +126,7 @@ public final class FlightFx {
     /** Hyperspace jump: radius in blocks kept clear around the player's center in third person, the body and wings. */
     private static final float JUMP_CLEAR = 0.6f;
     /** HyperJump.uniforms' numbers for the screen pass, filled each frame. */
-    private static final float[] JUMP = new float[12];
+    private static final float[] JUMP = new float[14];
     /** Farthest the jump's center may sit from the screen's center, in screen heights (side on it runs to infinity). */
     private static final float JUMP_REACH = 3.0f;
     /** The flight direction the jump last centered on, kept for its exit after the flight has ended. */
@@ -384,6 +387,28 @@ public final class FlightFx {
             }
         }
         FlightGl.draw3dBatch(BATCH, projMat, mvMat, FlightTextures.glowGlId(false), true, depthTest);
+
+        // PASS 5a: the hyperspace jump's rings, flown through (additive)
+        float gates = HyperJump.ringLevel();
+        Flyer self = flyer(client.player.getUuid());
+        if (gates > 0.01f && self != null && self.state().active) {
+            BATCH.clear();
+            emitGateRings(BATCH, camPos, self.center(), FlightView.motionDir() != null ? FlightView.motionDir() : self.state().flightDir,
+                    projMat.m11(), gates, HyperJump.ringClock(), self.state().surge, self.localFirstPerson());
+            FlightGl.draw3dBatch(BATCH, projMat, mvMat, FlightTextures.glowGlId(true), true, depthTest);
+        }
+
+        // PASS 5b: the star glow over the whole flyer (additive)
+        if (cfg.starGlow) {
+            BATCH.clear();
+            for (Flyer f : FLYERS) {
+                FlightState.PlayerFlightState s = f.state();
+                if (!s.active || f.localFirstPerson()) continue;
+                float level = StarColor.whiteLevel(s.smoothedSpeedBps);
+                if (level > 0.01f) emitStar(BATCH, camPos, camRot, projMat.m11(), f.center(), level, s.smoothedSpeedBps, nowMs);
+            }
+            FlightGl.draw3dBatch(BATCH, projMat, mvMat, FlightTextures.starGlId(), true, depthTest);
+        }
 
         // PASS 6: the vapor cone (alpha blend), fainter in the local first person view
         if (cfg.enableVaporCone) {
@@ -1021,6 +1046,72 @@ public final class FlightFx {
         emitBillboardQuad(batch, at, camRot, 3.0f + 9.0f * grow, 0.90f, 0.97f, 1.0f, fade2);
         emitBillboardQuad(batch, at, camRot, 1.8f + 3.0f * p, 1.0f, 1.0f, 1.0f, fade2 * fade);
         emitBillboardRect(batch, at, camRot, 14.0f + 46.0f * grow, 0.7f + 0.5f * p, 0.80f, 0.92f, 1.0f, 0.9f * fade2);
+    }
+
+    /**
+     * Rings shown at once, the share of its way where a ring is at the player, and how far before the bow shock's apex
+     * it forms, in blocks.
+     */
+    private static final int GATES = 4;
+    private static final float GATE_AT = 2.0f / GATES;
+    private static final double GATE_BEFORE = 1.6;
+
+    /**
+     * The jump's rings (user requests 2026-12-31: formed close ahead of the player, a little before the bow shock, and
+     * widening until it flies through the middle, fast while small and slower the larger they are): each stands across
+     * the flight, opens from almost nothing, is at the player after half of its four steps, so on the clock's whole
+     * steps, and drifts on behind, thinning, for the other half before it is gone (user request 2026-12-31: at least
+     * twice the life; with HyperJump's slower ring clock rather than more rings at once, which read as a target).
+     * Their size follows how much of the world the view shows at the player (focal is the projection's 1 / tan(half the
+     * FOV)), so they stay clear of the wings yet inside the picture while the view closes in. surge sets how far ahead the bow shock stands (bowGrid).
+     */
+    private static void emitGateRings(FlightGl.Batch batch, Vec3d camPos, Vec3d center, Vec3d forward, float focal,
+                                      float level, float clock, float surge, boolean firstPerson) {
+        Vec3d right = FlightState.buildRightAxis(forward);
+        Vec3d up = forward.crossProduct(right).normalize();
+        double shown = camPos.distanceTo(center) / Math.max(0.05f, focal);
+        float full = firstPerson ? 4.4f : (float) MathHelper.clamp(shown * 0.60, 3.2, 12.0);
+        double from = BOW_STANDOFF + 0.2 * surge + GATE_BEFORE;
+        float part = clock - (float) Math.floor(clock);
+        for (int i = 0; i < GATES; i++) {
+            float u = (i + part) / GATES, way = u / GATE_AT;
+            Vec3d at = center.add(forward.multiply(from * (1.0 - Math.pow(way, 1.3))));
+            float radius = full * (0.03f + 0.97f * (1.0f - (float) Math.pow(1.0f - u, 2.0)));
+            float thin = 1.0f - 0.55f * u;
+            float alpha = level * (float) (smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.7, 1.0, u)));
+            // Gone before it reaches the camera, where it would sweep across the whole screen.
+            alpha *= (float) (firstPerson ? smoothstep(0.2, 1.5, at.distanceTo(camPos)) : smoothstep(1.0, 4.0, at.distanceTo(camPos)));
+            if (alpha < 0.01f) continue;
+            emitOpticalRing(batch, at, right, up, radius, radius * 0.15f * thin, 0.45f, 0.70f, 1.0f, alpha * 0.55f);
+            emitOpticalRing(batch, at, right, up, radius, radius * 0.04f * thin, 0.92f, 0.98f, 1.0f, alpha);
+        }
+    }
+
+    /**
+     * The star a flyer shines as: a wide colored one with a smaller white one on it, and its four points drawn out far
+     * past it, longer the faster the flight (user request 2026-12-31: at least twice as long, stretching with speed);
+     * upright to the view, breathing slowly. The body grows as it lights up and with the distance, so it still reads
+     * as a star from afar, but shrinks as the view closes in (focal, see emitGateRings), or it would white the
+     * screen out. It stands a little before the flyer's body, so that does not cut it.
+     */
+    private static void emitStar(FlightGl.Batch batch, Vec3d camPos, Quaternionf camRot, float focal, Vec3d center,
+                                 float level, double speedBps, long nowMs) {
+        Vec3d toCam = camPos.subtract(center);
+        double dist = toCam.length();
+        if (dist < 0.5) return;
+        Vec3d at = center.add(toCam.multiply(Math.min(1.2, dist * 0.25) / dist));
+        float breath = 1.0f + 0.07f * (float) Math.sin((nowMs % 1600L) / 1600.0 * Math.PI * 2.0);
+        double body = Math.max(5.0, dist * 0.26), lit = 0.45 + 0.55 * level;
+        float half = (float) (Math.min(Math.max(1.5, dist / Math.max(0.05f, focal) * 0.33), body) * lit);
+        // The points keep their length as the view closes in, so they reach across the screen then.
+        float reach = (float) Math.min(dist * 2.5, body * lit * StarColor.starReach(speedBps) * breath);
+        float slim = half * 0.55f;
+        StarColor.star(speedBps, C0);
+        emitBillboardRect(batch, at, camRot, slim, reach, C0[0], C0[1], C0[2], 0.85f * level);
+        emitBillboardRect(batch, at, camRot, reach * 0.85f, slim, C0[0], C0[1], C0[2], 0.85f * level);
+        emitBillboardRect(batch, at, camRot, half * 0.85f, half * 0.85f, C0[0], C0[1], C0[2], 0.45f * level);
+        emitBillboardRect(batch, at, camRot, slim * 0.45f, reach * 0.55f, 1.0f, 1.0f, 1.0f, 0.70f * level);
+        emitBillboardRect(batch, at, camRot, reach * 0.47f, slim * 0.45f, 1.0f, 1.0f, 1.0f, 0.70f * level);
     }
 
     private static void emitBillboardQuad(
