@@ -64,6 +64,10 @@ final class StarColor {
     private static final float FLASH_FROM = 0.35f;
     /** Share of the way from the lightning's start, LIGHTNING_FROM of the top stop, over which the arcs fade in. */
     private static final double LIGHTNING_FROM = 0.76;
+    /** The white stop's place, the share of its Mach number the star glow fades in from, and how blue it gets. */
+    private static final int WHITE = 4;
+    private static final double WHITE_FROM = 0.6;
+    private static final float STAR_BLUE = 0.6f;
 
     /**
      * Writes the trail color of a speed into out (r, g, b). (r, g, b) is the pass's own color, the base of the wind
@@ -143,6 +147,34 @@ final class StarColor {
         // Written so a NaN speed gives 0.
         if (!(mach > top * LIGHTNING_FROM)) return 0.0f;
         return (float) Math.min(1.0, (mach - top * LIGHTNING_FROM) / (top * (1.0 - LIGHTNING_FROM)));
+    }
+
+    /** How far a speed is into the white and past it, 0 to 1, for the star glow; 0 without trail_color. */
+    static float whiteLevel(double speedBps) {
+        FlightConfig cfg = FlightConfig.get();
+        double mach = speedBps / Math.max(1.0, cfg.machSpeedBlocksPerSec);
+        double from = MACH[WHITE] * WHITE_FROM;
+        // Written so a NaN speed gives 0.
+        if (!cfg.trailColor || !(mach > from)) return 0.0f;
+        return (float) Math.min(1.0, Math.log(mach / from) / -Math.log(WHITE_FROM));
+    }
+
+    /** How long the star glow's points are, in halves of its body: twice at the white, longer with the log of the speed. */
+    static float starReach(double speedBps) {
+        double mach = speedBps / Math.max(1.0, FlightConfig.get().machSpeedBlocksPerSec);
+        double tens = mach > MACH[WHITE] ? Math.log10(mach / MACH[WHITE]) : 0.0;
+        return (float) Math.min(9.0, 2.2 + 2.4 * tens);
+    }
+
+    /**
+     * The star glow's color: white, turning to a pale blue as the trail turns blue, and staying there: the lightning's
+     * flashes and the rainbow's drift, on a light this large, would flicker.
+     */
+    static void star(double speedBps, float[] out) {
+        double mach = speedBps / Math.max(1.0, FlightConfig.get().machSpeedBlocksPerSec);
+        double way = mach > MACH[WHITE] ? Math.log(mach / MACH[WHITE]) / Math.log(MACH[WHITE + 1] / MACH[WHITE]) : 0.0;
+        float t = STAR_BLUE * (float) Math.min(1.0, way);
+        for (int c = 0; c < 3; c++) out[c] = MathHelper.lerp(t, STOPS[WHITE][c], STOPS[WHITE + 1][c]);
     }
 
     /** The lightning for a point laid at timeMs, seen at nowMs: electric blue, its stretch flashing in some frames. */

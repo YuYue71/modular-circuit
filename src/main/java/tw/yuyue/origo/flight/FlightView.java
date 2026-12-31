@@ -32,7 +32,7 @@ import tw.yuyue.origo.play.Freecam;
  * the speed climbs (accelLevel, from FlightState's accel) they, and the FOV, open further, so speeding up reads as
  * tension and not only the speed reached (user decision 2026-12-30).
  * Hyperspace jump (HyperJump; user request 2026-12-31, in place of the space collapse of 2026-12-30): its FOV comes
- * on top outside the smoothing, so the punch at its flash snaps (HyperJump.fov), and while it holds the screen the
+ * on top outside the smoothing, so the zoom before its flash and the punch at it snap (HyperJump.close and fov), and while it holds the screen the
  * fisheye and the radial blur fade (JUMP_HIDES), as they work on the same frame and stacked they blur it (user
  * report 2026-12-30: the screen blurred badly at speed); FlightGl draws the jump itself.
  * Plasma (plasma, user decision 2026-12-30): from PLASMA_FROM (Mach 6, hypersonic) to full at PLASMA_FULL, the
@@ -113,6 +113,9 @@ public final class FlightView {
     public static float getDynamicFovOffset() {
         return ElytraExperience.on() ? dynamicFovOffset + kickFovDeg + HyperJump.fov() : 0;
     }
+
+    /** The FOV with the hyperspace jump's zoom on it, after everything else (HyperJump.close). */
+    public static double jumpZoom(double fov) { return ElytraExperience.on() ? HyperJump.close(fov) : fov; }
 
     /** Fisheye strength for the post pass, 0 (none) to FISHEYE_MAX. */
     public static float fisheye() { return ElytraExperience.on() ? fisheyeAmount : 0; }

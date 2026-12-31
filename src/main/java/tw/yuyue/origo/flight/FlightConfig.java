@@ -27,6 +27,8 @@ public final class FlightConfig {
     public boolean lightningTrail = true;
     /** Strength 0 (off) to 2 of the glow around the trails. */
     public double trailGlow = 0.18;
+    /** The four pointed star a flyer shines as from the speed where its trail turns white (star_glow). */
+    public boolean starGlow = true;
     public boolean enableVaporCone = true;
     public boolean enableMachDiamonds = true;
     /** The sonic boom's shockwave rings in the world (sonic_boom). */
@@ -105,6 +107,11 @@ public final class FlightConfig {
     public boolean hudShowKmh = true;
     public boolean hudShowMach = true;
     public boolean hudShowAltitude = true;
+    /** The center attitude lines, and the HUD's sway and shake (0 steady, 1 normal, up to 2). */
+    public boolean hudShowLadder = true;
+    /** The instruments and the frame along the screen's other edges. */
+    public boolean hudShowEdge = true;
+    public double hudMotion = 1.0;
     public double hudScale = 1.0;
     public double hudOpacity = 0.90;
 }

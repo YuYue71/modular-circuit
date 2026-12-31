@@ -1,3 +1,13 @@
+# 4.4.0
+
+- Elytra experience has a new flight HUD, drawn in lines of its own instead of the game's font. Two square panels stand in depth at the lower left and right: speed, a graph of the last seconds and the firework hold on one, altitude, an artificial horizon and the speed stages up to the hyperspace jump on the other. Around the edges are a compass, a gauge of how fast your speed grows or falls with the distance flown, a ladder of heights and a cockpit frame. The gauge warns you when the elytra or the rockets run low.
+- First person adds faint lines on the real horizon; third person makes everything smaller and keeps the space round your character clear. The HUD unfolds as a flight begins, lags behind your turns, takes on the trail's color and glitches at the sonic boom.
+- The wind-up to the hyperspace jump is longer and builds up more. It starts at 40% of the jump speed instead of 80%, and always takes at least 4.5 seconds. Rings of light form just ahead and widen until you fly through them, and in third person see-through white balls of air shrink onto you, both more often the faster you go. The view closes in, rushes in close right before the flash, and snaps out wide into the tunnel.
+- From about Mach 1399, where the trail turns white, a flyer shines as a four pointed star whose points grow longer with speed. You do not see your own in first person.
+- New settings in Elytra experience's appearance settings: Star glow, HUD motion (0 keeps the HUD steady), Center attitude lines, and Edge instruments and frame. Your other settings stay as they are.
+- The jump still flashes brightly; turn Hyperspace jump off, or lower Jump strength, if that bothers you.
+- The two JARs share one version, so update OrigoBlack together with Origo.
+
 # 4.3.0
 
 - Elytra experience: add the hyperspace jump, at Mach 8000 by default. From 80% of that speed the charge builds: stars gather ahead, the view tightens and a hum climbs. Reaching it pulls the whole frame toward the point you fly to, the stars stretch into lines, rings of light rush past, and a blue-white flash with a blast louder than the sonic boom opens the hyperspace tunnel. Dropping below 85% of the speed brings you back out with a flash of its own.

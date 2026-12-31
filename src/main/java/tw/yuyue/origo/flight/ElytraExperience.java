@@ -28,7 +28,9 @@ import static tw.yuyue.origo.api.Setting.*;
  * - BarrelRoll: mouse and A/D steer roll and pitch of a gliding player around its own axes (loops, inverted
  *   flight); it only turns the player's look, as the mouse does, so flight physics stay vanilla.
  * - FlightCamera: third person distance that grows with speed, free look around the player.
- * - FlightHud, FlightSound: the cockpit HUD and the flight sounds that replace the vanilla elytra wind.
+ * - FlightHud, with HudLayout and HudPen: the flight HUD, two square panels standing in depth at the lower left and
+ *   right, with faint lines on the horizon in first person (user decisions 2026-12-31).
+ * - FlightSound: the flight sounds that replace the vanilla elytra wind.
  * - FireworkBoost: the one part that changes speed (user decision: kept in Origo, balanced by firework cost). Its
  *   gains, speed bonus rate, hold, fade and multiplayer speed limit (server_cap) are balance values
  *   (Setting.balance()): shown and applied only with an add-on that unlocks tuning (OrigoBlack), defaults otherwise
@@ -97,6 +99,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     // The trail from Mach 8228 (user request 2026-12-30): the rainbow as before, or the blue lightning.
     private final Setting<String> topTrail = choice("top_trail", "lightning", "rainbow", "lightning").in("appearance");
     private final Setting<Double> trailGlow = decimal("trail_glow", 0.18, 0, 2).in("appearance");
+    private final Setting<Boolean> starGlow = bool("star_glow", true).in("appearance");
     private final Setting<Boolean> heatHaze = bool("heat_haze", true).in("appearance");
     private final Setting<Boolean> vaporCone = bool("vapor_cone", true).in("appearance");
     private final Setting<Boolean> machDiamonds = bool("mach_diamonds", true).in("appearance");
@@ -121,6 +124,9 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final Setting<Double> hudScale = decimal("hud_scale", 1, .6, 1.5).in("appearance");
     private final Setting<Double> hudOpacity = decimal("hud_opacity", .9, .25, 1).in("appearance");
     private final Setting<Boolean> hudHorizon = bool("hud_horizon", true).in("appearance");
+    private final Setting<Boolean> hudLadder = bool("hud_ladder", true).in("appearance");
+    private final Setting<Boolean> hudEdge = bool("hud_edge", true).in("appearance");
+    private final Setting<Double> hudMotion = decimal("hud_motion", 1, 0, 2).in("appearance");
     private final Setting<Boolean> hudKmh = bool("hud_kmh", true).in("appearance");
     private final Setting<Boolean> hudMach = bool("hud_mach", true).in("appearance");
     private final Setting<Boolean> hudBps = bool("hud_bps", true).in("appearance");
@@ -206,6 +212,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
                     FlightFx.render(ctx);
                     FlightFx.renderPost(ctx);
                 }
+                FlightHud.capture(ctx);
             });
         }
     }
@@ -217,12 +224,12 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
     private final List<Setting<?>> all = List.of(barrelRoll, mouseX, bankRoll, fireworkBoost, boostBase, boostRatio,
             boostPercent, boostHold, boostFade, loadLimit, cruise, cruiseMach, sneakBrake, pitchLockAngle,
             pitchLockAuto, pitchLockMach, speedCap, capSpeed, serverCap, elytraEffects, sound, observerSound, hud,
-            dynamicCamera, plume, contrails, trailColor, topTrail, trailGlow, heatHaze,
+            dynamicCamera, plume, contrails, trailColor, topTrail, trailGlow, starGlow, heatHaze,
             vaporCone, machDiamonds, machCone, plasma, sonicBoom, boomScreen, boomSlowmo, boomIntensity, speedFov,
             fisheye, fisheyeStrength, radialBlur, hyperJump, jumpStrength, jumpMach, speedLines, gVision,
             boostKick,
-            hudScale, hudOpacity, hudHorizon, hudKmh, hudMach, hudBps, hudAltitude, machSpeed, cameraDistance,
-            cameraExtra, cameraMax, rollSpeed, autoLevel, rollSensitivity, pitchSensitivity, turnSensitivity);
+            hudScale, hudOpacity, hudMotion, hudHorizon, hudLadder, hudEdge, hudKmh, hudMach, hudBps, hudAltitude, machSpeed,
+            cameraDistance, cameraExtra, cameraMax, rollSpeed, autoLevel, rollSensitivity, pitchSensitivity, turnSensitivity);
     /** The list settings() answers, made again only when the unlock comes (once, at start before loading). */
     private List<Setting<?>> shown;
     private boolean shownUnlocked;
@@ -259,6 +266,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         BarrelRoll.reset();
         FlightView.reset();
         FlightCamera.reset();
+        FlightHud.reset();
     }
 
     public void tick() {
@@ -314,6 +322,7 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         c.trailColor = trailColor.get();
         c.lightningTrail = topTrail.get().equals("lightning");
         c.trailGlow = trailGlow.get();
+        c.starGlow = starGlow.get();
         c.enableVaporCone = vaporCone.get();
         c.enableMachDiamonds = machDiamonds.get();
         c.enableShockwave = sonicBoom.get();
@@ -331,6 +340,9 @@ public final class ElytraExperience implements ToggleFeature, HudRenderer {
         c.hudScale = hudScale.get();
         c.hudOpacity = hudOpacity.get();
         c.hudShowHorizon = hudHorizon.get();
+        c.hudShowLadder = hudLadder.get();
+        c.hudShowEdge = hudEdge.get();
+        c.hudMotion = hudMotion.get();
         c.hudShowKmh = hudKmh.get();
         c.hudShowMach = hudMach.get();
         c.hudShowBps = hudBps.get();

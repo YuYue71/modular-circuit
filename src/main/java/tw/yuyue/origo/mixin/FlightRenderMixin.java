@@ -37,6 +37,9 @@ abstract class FlightRenderMixin {
     private void origo$flightFov(Camera camera, float tickDelta, boolean changingFov, CallbackInfoReturnable<Double> cir) {
         if (!changingFov) return;
         float offset = FlightView.getDynamicFovOffset();
-        if (Math.abs(offset) > 0.02f) cir.setReturnValue(Math.max(30.0, Math.min(150.0, cir.getReturnValue() + offset)));
+        double before = cir.getReturnValue();
+        double fov = Math.abs(offset) > 0.02f ? Math.max(30.0, Math.min(150.0, before + offset)) : before;
+        fov = FlightView.jumpZoom(fov);
+        if (fov != before) cir.setReturnValue(fov);
     }
 }

@@ -3,18 +3,18 @@ package tw.yuyue.origo.flight;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
 
 /**
  * Textures of the Elytra experience, computed once on first use instead of shipped as files: the plume head glow,
- * the streaky plume tail (tileable noise wisps with faint sparkles), the vapor cone cloud, a soft glow strip for
- * contrails, rings and diamonds, and the HUD gauge ring. All have soft edges that fade to zero alpha, so no hard
+ * the streaky plume tail (tileable noise wisps with faint sparkles), the vapor cone cloud and a soft glow strip
+ * for contrails, rings and diamonds. All have soft edges that fade to zero alpha, so no hard
  * outline shows; they are linear filtered without mipmaps.
  * The plume tail, the plume head and the glow strip are cyan tinted, made for the blue plume. With trail_color on
  * the vertex color is the star color, and a tint multiplied by it shifts the hue: the coma's (0.55, 0.85, 1) times
  * the yellow (1, 0.88, 0.30) is (0.55, 0.75, 0.30), green (user report 2026-12-30: a green flash at every firework
  * at high speed, when the push swells the plume). So each of the three also has a gray copy of the same luminance
  * (gray()), which the star-colored passes draw with; everything else keeps the tinted ones.
+ * The four pointed star (starGlId) is gray too: the star glow gives it its color.
  * The refraction noise (refractGlId) is no picture: FlightGl's refraction pass reads its channels as numbers, two
  * smooth tileable noises for the bend (red, green), a finer one (blue) and a soft edge across the strip (alpha).
  * Depends on: Minecraft's dynamic textures (TextureManager.registerDynamicTexture). Render thread only.
@@ -29,7 +29,7 @@ public final class FlightTextures {
     private static NativeImageBackedTexture cometTailGray;
     private static NativeImageBackedTexture softGlowGray;
     private static NativeImageBackedTexture refractNoise;
-    private static Identifier hudRingId;
+    private static NativeImageBackedTexture starObj;
     private static boolean initialized = false;
 
     public static void ensureInitialized() {
@@ -48,15 +48,8 @@ public final class FlightTextures {
         cometComaGray = registerTex(client, "origo_flight_coma_gray", gray(generateCometComaTexture(256, 256)));
         cometTailGray = registerTex(client, "origo_flight_tail_gray", gray(generateCometTailTexture(256, 256)));
         softGlowGray = registerTex(client, "origo_flight_glow_gray", gray(generateSoftGlowTexture(128, 128)));
+        starObj = registerTex(client, "origo_flight_star", generateStarTexture(256, 256));
         refractNoise = registerTex(client, "origo_flight_refract", generateRefractNoise(128, 128));
-        NativeImageBackedTexture ringTex = new NativeImageBackedTexture(generateHudRingTexture(128, 128));
-        ringTex.setFilter(true, false);
-        hudRingId = client.getTextureManager().registerDynamicTexture("origo_flight_hud_ring", ringTex);
-    }
-
-    public static Identifier hudRing() {
-        ensureInitialized();
-        return hudRingId;
     }
 
     /** The plume head; gray for a star-colored draw (neutral), so the tint does not shift the star color. */
@@ -83,6 +76,12 @@ public final class FlightTextures {
         return refractNoise.getGlId();
     }
 
+    /** The star glow's four pointed star, its points reaching the middle of each side. */
+    public static int starGlId() {
+        ensureInitialized();
+        return starObj.getGlId();
+    }
+
     public static int vaporGlId() {
         ensureInitialized();
         return vaporCloudObj.getGlId();
@@ -93,6 +92,27 @@ public final class FlightTextures {
         tex.setFilter(true, false);
         client.getTextureManager().registerDynamicTexture(name, tex);
         return tex;
+    }
+
+    /**
+     * A white four pointed star: sides curving in between long thin points (the curve |x|^0.4 + |y|^0.4 = 1, brighter
+     * inward), over a soft round glow, all of it gone at the edges.
+     */
+    private static NativeImage generateStarTexture(int w, int h) {
+        NativeImage img = new NativeImage(NativeImage.Format.RGBA, w, h, false);
+        for (int y = 0; y < h; y++) {
+            double ny = Math.abs(((double) y / (h - 1)) * 2.0 - 1.0);
+            for (int x = 0; x < w; x++) {
+                double nx = Math.abs(((double) x / (w - 1)) * 2.0 - 1.0);
+                double r = Math.sqrt(nx * nx + ny * ny);
+                double in = Math.max(0.0, 1.0 - Math.pow(nx, 0.4) - Math.pow(ny, 0.4));
+                double star = clamp01(Math.pow(in, 0.9) * 3.2);
+                double glow = Math.exp(-r * r * 40.0) + Math.exp(-r * r * 9.0) * 0.28;
+                double light = clamp01(star + glow * (1.0 - smoothstep(0.55, 1.0, r)));
+                img.setColor(x, y, packAbgr(255, 255, 255, (int) Math.round(light * 255.0)));
+            }
+        }
+        return img;
     }
 
     /**
@@ -211,39 +231,6 @@ public final class FlightTextures {
                 int r = (int) Math.round(clamp01(0.65 + 0.35 * core) * 255.0);
                 int g = (int) Math.round(clamp01(0.85 + 0.15 * core) * 255.0);
                 img.setColor(x, y, packAbgr(r, g, 255, a));
-            }
-        }
-        return img;
-    }
-
-    /**
-     * Crisp anti-aliased glowing circular gauge ring + dark translucent glass interior for futuristic HUD.
-     */
-    private static NativeImage generateHudRingTexture(int w, int h) {
-        NativeImage img = new NativeImage(NativeImage.Format.RGBA, w, h, false);
-        for (int y = 0; y < h; y++) {
-            double ny = ((double) y / (h - 1)) * 2.0 - 1.0;
-            for (int x = 0; x < w; x++) {
-                double nx = ((double) x / (w - 1)) * 2.0 - 1.0;
-                double r = Math.sqrt(nx * nx + ny * ny);
-
-                // Outer crisp glowing ring at r = 0.86
-                double dist = Math.abs(r - 0.86);
-                double ringCore = Math.exp(-dist * dist / 0.0014);
-                double ringGlow = Math.exp(-dist * dist / 0.0085) * 0.45;
-                double ringAlpha = clamp01(ringCore + ringGlow);
-
-                // Subtle dark-tinted interior glass circle (r < 0.84)
-                double inside = 1.0 - smoothstep(0.80, 0.86, r);
-                double totalAlpha = clamp01(Math.max(ringAlpha, inside * 0.32));
-
-                if (ringAlpha > inside * 0.32) {
-                    int cr = (int) Math.round(clamp01(0.45 + 0.55 * ringCore) * 255.0);
-                    int cg = (int) Math.round(clamp01(0.82 + 0.18 * ringCore) * 255.0);
-                    img.setColor(x, y, packAbgr(cr, cg, 255, (int) Math.round(totalAlpha * 255.0)));
-                } else {
-                    img.setColor(x, y, packAbgr(12, 22, 40, (int) Math.round(totalAlpha * 255.0)));
-                }
             }
         }
         return img;

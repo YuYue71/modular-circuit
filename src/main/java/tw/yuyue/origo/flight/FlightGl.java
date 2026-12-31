@@ -25,8 +25,8 @@ import java.nio.FloatBuffer;
  *   fringe, flash and vignette; every look-up goes through one smear (scene()) that serves both the speed radial
  *   blur toward the crosshair and the hyperspace jump (HyperJump), 12 taps, 24 for a long smear, so with the blur on
  *   the pass runs every frame of fast flight (one frame copy and up to 72 look-ups a pixel during a sonic boom, 24
- *   otherwise). The jump bends the frame first (its drain toward the center and the gate rings' push) and then
- *   draws over it (jumpOverlay: the tunnel, the stars and their lines, the rings and the flash); its star and tunnel
+ *   otherwise). The jump bends the frame first (its drain toward the center and the charge's closing ball) and then
+ *   draws over it (jumpOverlay: the tunnel, the stars and their lines, the ball and the flash); its star and tunnel
  *   loops are a fixed few iterations a pixel, and it costs nothing while HyperJump has nothing showing.
  *   finish() then adds the hypersonic plasma's edge glow, the G-force vision (grey tunnel or red wash) and the slow
  *   motion's echo: the last frame shown (histTex, copied after the draw while the echo lasts) mixed back in.
@@ -131,6 +131,7 @@ public final class FlightGl {
             uniform vec4 JumpA;
             uniform vec4 JumpB;
             uniform vec4 JumpC;
+            uniform vec2 JumpD;
             uniform float Plasma;
             uniform vec3 PlasmaColor;
             uniform float GForce;
@@ -164,10 +165,11 @@ public final class FlightGl {
             }
             // Hyperspace jump (HyperJump; user request 2026-12-31, in place of the space collapse). JumpA: the drain
             // toward the center, the flash, the tunnel and the star field's presence, each 0 to 1; JumpB: the lines'
-            // stretch (0 points, 1 full), seconds into the gate rings (below 0 none), seconds since the flash for the
+            // stretch (0 points, 1 full), unused, seconds since the flash for the
             // flow (below 0 none) and the strength setting, 0 to 2; JumpC: the shake in screen heights, a twinkle
             // clock in seconds, the side the view looks (1 ahead, -1 back) and a strength that dips for a moment when
-            // that side flips. It all centers on JumpCenter, where the flight direction meets the screen, so the view
+            // that side flips; JumpD: the presence of the ball of air closing in, and its clock.
+            // It all centers on JumpCenter, where the flight direction meets the screen, so the view
             // shows which way is ahead (user report 2026-12-31: centered on the screen, it turned with Freecam and
             // front and back looked the same): looking ahead it streams out of the glowing far end, looking back the
             // lines stream into a dark point behind. Side on that point lies far off the screen (FlightFx holds it
@@ -291,26 +293,40 @@ public final class FlightGl {
                 }
                 return light * present;
             }
-            // Gate rings: five, one every 0.1 s from JumpB.y = 0, each rushing out from the center past the corners in
-            // 0.4 s on an ease-in, as hoops flown through (looking back, shrinking into the point behind after being
-            // passed); push says how far the crests bend the picture outward.
-            float jumpRings(out float push) {
-                push = 0.0;
-                float t0 = JumpB.y;
-                if (t0 < 0.0) return 0.0;
-                float light = 0.0;
-                for (int i = 0; i < 5; i++) {
-                    float u = (t0 - float(i) * 0.1) / 0.4;
-                    if (u < 0.0 || u > 1.0) continue;
-                    float uu = jumpSign > 0.0 ? u : 1.0 - u;
-                    float rad = jumpRmax * (0.02 + 1.2 * uu * uu);
-                    float wid = 0.004 + 0.035 * uu * uu;
-                    float d = (jumpR - rad) / wid;
-                    float band = exp(-d * d) * (1.0 - u) * smoothstep(0.0, 0.1, u);
-                    light += band;
-                    push += band * wid;
+            // The air closing in while the jump charges (user request 2026-12-31: no particles, a see-through white ball
+            // shrinking onto the player; it starts past the edges of the screen, so where it forms is never seen, and
+            // gets whiter and denser the smaller it is, like air pressed together): clearest in the middle and whiter
+            // toward its rim, round the player; not in first person (user request 2026-12-31), where there is no player to close on. JumpD.y is
+            // its clock: a new ball starts each step and closes in over three, by a like share of its size all the way,
+            // so the faster the clock the more often they come and the quicker they shut. bend, to add to the look-up,
+            // pinches the picture inside it. Returns how white.
+            float jumpBall(vec2 uv, out vec2 bend) {
+                bend = vec2(0.0);
+                if (JumpD.x < 0.001 || JumpClear.z <= 0.0) return 0.0;
+                vec2 at = JumpClear.xy;
+                float inner = clamp(JumpClear.z * 1.1, 0.012, 0.16);
+                // Past the farthest corner from its middle.
+                float outer = 1.15 * length(vec2(max(at.x, 1.0 - at.x) * Aspect, max(at.y, 1.0 - at.y)));
+                vec2 p = vec2((uv.x - at.x) * Aspect, uv.y - at.y);
+                float r = length(p);
+                float white = 0.0;
+                for (int i = 0; i < 2; i++) {
+                    float ph = (float(i) + fract(JumpD.y)) / 2.0;
+                    float size = outer * pow(inner / outer, ph);
+                    float edge = 0.0025 + 0.015 * size;
+                    if (r > size + edge) continue;
+                    float x = min(r / size, 1.0);
+                    // The ball's surface seen at a slant: 0 facing the view, 1 at the rim.
+                    float slant = 1.0 - sqrt(max(0.0, 1.0 - x * x));
+                    float here = (1.0 - smoothstep(0.93, 1.0, ph)) * JumpD.x;
+                    // Pressed together: nearly clear at full size, nearly solid white at the end.
+                    float dense = ph * sqrt(ph);
+                    float a = mix(0.03 + 0.22 * slant * slant, 0.80 + 0.20 * slant, dense) * (1.0 - smoothstep(size - edge, size + edge, r)) * here;
+                    white = 1.0 - (1.0 - white) * (1.0 - clamp(a, 0.0, 0.96));
+                    bend += p * slant * 0.05 / max(size, 0.22) * here;
                 }
-                return light;
+                bend = vec2(bend.x / Aspect, bend.y);
+                return white;
             }
             // The hyperspace tunnel: the frame as the inside of a cylinder along the flight axis, depth 1 / r, its wall
             // a noise of streaks and swirls scrolled toward the viewer fast by the flow clock, blue-white with violet,
@@ -337,9 +353,9 @@ public final class FlightGl {
                 return col + vec3(0.80, 0.90, 1.0) * glow * (jumpSign > 0.0 ? 1.0 : 0.1);
             }
             // The jump over the looked-up frame: the drain's Doppler tint and darkening rim with light gathering at the
-            // center, the tunnel over a dimmed world, the stars and their lines, the gate rings, and the flash, an
+            // center, the tunnel over a dimmed world, the stars and their lines, the ball of air, and the flash, an
             // overexposure in blue-white. In third person the player's core stays clear.
-            vec3 jumpOverlay(vec3 col, float rings, float k) {
+            vec3 jumpOverlay(vec3 col, float ball, float k) {
                 float pull = clamp(JumpA.x, 0.0, 1.0);
                 float tunnel = clamp(JumpA.z, 0.0, 1.0);
                 float x = jumpR / jumpRmax;
@@ -348,7 +364,7 @@ public final class FlightGl {
                     col *= mix(vec3(1.0), vec3(0.78, 0.84, 1.22), clamp(pull * (1.0 - x) * 0.6, 0.0, 0.9))
                             * mix(vec3(1.0), vec3(1.15, 0.72, 0.62), clamp(pull * x * 0.5, 0.0, 0.9));
                     col *= 1.0 - 0.35 * pull * smoothstep(0.15, 0.9, x) * clear;
-                    col += vec3(0.75, 0.88, 1.0) * pull * pull * pull * exp(-x * x / 0.004) * 1.2 * k
+                    col += vec3(0.75, 0.88, 1.0) * pull * pull * pull * exp(-x * x / 0.004) * 0.7 * k
                             * (jumpSign > 0.0 ? 1.0 : 0.25);
                 }
                 if (tunnel > 0.001) {
@@ -359,7 +375,7 @@ public final class FlightGl {
                 float present = clamp(JumpA.w, 0.0, 1.0);
                 if (present > 0.001) col += vec3(0.82, 0.90, 1.0)
                         * jumpStars(present, clamp(JumpB.x, 0.0, 1.0), JumpB.z) * clear * k * 1.2;
-                col += (vec3(0.85, 0.93, 1.0) + vec3(0.25, 0.45, 1.0) * 0.6) * rings * k * 0.9;
+                col = mix(col, vec3(0.95, 0.98, 1.0), ball * min(k, 1.0));
                 float f = clamp(JumpA.y * k, 0.0, 1.0);
                 col = mix(col, vec3(0.88, 0.94, 1.0), clamp(f * (0.7 + 0.3 * exp(-x * x * 4.0)), 0.0, 0.97));
                 return col * (1.0 + f * 0.8);
@@ -396,7 +412,7 @@ public final class FlightGl {
                 jumpSign = JumpC.z < 0.0 ? -1.0 : 1.0;
                 jumpKeep = jumpClearMask(uv);
                 bool jumpOn = jk > 0.001 && (JumpA.x > 0.001 || JumpA.y > 0.001 || JumpA.z > 0.001
-                        || JumpA.w > 0.001 || JumpB.y >= 0.0);
+                        || JumpA.w > 0.001 || JumpD.x > 0.001);
 
                 float intensity = clamp(Intensity, 0.0, 5.0);
                 float buildup = clamp(Buildup, 0.0, 1.0);
@@ -418,24 +434,23 @@ public final class FlightGl {
                 uv.x += (sin(Time * 97.3) + 0.5 * cos(Time * 163.1)) * totalShake;
                 uv.y += (cos(Time * 113.7) + 0.5 * sin(Time * 191.9)) * totalShake;
 
-                // The jump's drain and its gate rings bend the picture before it is looked up; its smear streams in
-                // toward the center while draining and out in the tunnel; the color fringe grows with all three.
-                float ringPush = 0.0;
-                float rings = 0.0;
+                // The jump's drain and the closing ball bend the picture before it is looked up; its smear streams in
+                // toward the center while draining and out in the tunnel; the color fringe grows with the drain and the tunnel.
+                float ball = 0.0;
                 vec2 jdir = vec2(0.0);
                 float jca = 0.0;
                 if (jumpOn) {
-                    rings = jumpRings(ringPush);
-                    uv = mix(uv, jumpDrain(uv, clamp(JumpA.x, 0.0, 1.0) * min(jk, 1.0)), jumpKeep);
+                    vec2 ballBend;
+                    ball = jumpBall(uv, ballBend);
+                    // A quarter of the drain only: it squeezes the middle small, against the view closing in.
+                    uv = mix(uv, jumpDrain(uv, 0.25 * clamp(JumpA.x, 0.0, 1.0) * min(jk, 1.0)), jumpKeep);
+                    uv += ballBend * min(jk, 1.0);
                     vec2 dj = uv - JumpCenter;
                     float lj = length(dj);
-                    if (lj > 1e-4) {
-                        jdir = dj / lj;
-                        uv -= jdir * ringPush * 0.6 * jk * jumpKeep;
-                    }
-                    jumpSmear = (0.9 * clamp(JumpA.x, 0.0, 1.0) - 0.3 * clamp(JumpA.z, 0.0, 1.0)) * min(jk, 1.0)
+                    if (lj > 1e-4) jdir = dj / lj;
+                    jumpSmear = (0.45 * clamp(JumpA.x, 0.0, 1.0) - 0.3 * clamp(JumpA.z, 0.0, 1.0)) * min(jk, 1.0)
                             * jumpKeep;
-                    jca = (0.004 * JumpA.x + 0.012 * rings + 0.006 * JumpA.z) * jk * (0.4 + jumpR);
+                    jca = (0.004 * JumpA.x + 0.006 * JumpA.z) * jk * (0.4 + jumpR);
                 }
 
                 vec2 delta = uv - centre;
@@ -473,7 +488,7 @@ public final class FlightGl {
                 } else {
                     col = scene(uv, jdir, jca);
                 }
-                if (jumpOn) col = jumpOverlay(col, rings, jk);
+                if (jumpOn) col = jumpOverlay(col, ball, jk);
                 fragColor = vec4(finish(col), 1.0);
             }
             """;
@@ -502,7 +517,7 @@ public final class FlightGl {
     private static int uAspectPost = -1;
     private static int uRadialPost = -1;
     private static int uRadialCenterPost = -1;
-    private static int uJumpCenterPost = -1, uJumpClearPost = -1, uJumpAPost = -1, uJumpBPost = -1, uJumpCPost = -1;
+    private static int uJumpCenterPost = -1, uJumpClearPost = -1, uJumpAPost = -1, uJumpBPost = -1, uJumpCPost = -1, uJumpDPost = -1;
     private static int uPlasmaPost = -1, uPlasmaColorPost = -1, uGForcePost = -1, uEchoPost = -1, uHistoryPost = -1;
     private static boolean failedPost = false;
     /** The slow motion's last shown frame, and whether it holds the frame just before this one. */
@@ -721,6 +736,7 @@ public final class FlightGl {
             uJumpAPost = GL20.glGetUniformLocation(progPost, "JumpA");
             uJumpBPost = GL20.glGetUniformLocation(progPost, "JumpB");
             uJumpCPost = GL20.glGetUniformLocation(progPost, "JumpC");
+            uJumpDPost = GL20.glGetUniformLocation(progPost, "JumpD");
             uPlasmaPost = GL20.glGetUniformLocation(progPost, "Plasma");
             uPlasmaColorPost = GL20.glGetUniformLocation(progPost, "PlasmaColor");
             uGForcePost = GL20.glGetUniformLocation(progPost, "GForce");
@@ -749,7 +765,7 @@ public final class FlightGl {
      *              the way behind) meets the screen; may lie off the screen
      * @param clearX the player's position in frame coordinates in third person, kept clear of the jump
      * @param clearR the radius kept clear there in screen heights, 0 for none (first person)
-     * @param jump HyperJump.uniforms: 12 floats for JumpA, JumpB and JumpC
+     * @param jump HyperJump.uniforms: 14 floats for JumpA, JumpB, JumpC and JumpD
      * @param plasma the hypersonic plasma's edge glow, 0 (none) to 1
      * @param plasmaColor its color, r, g and b
      * @param gForce the G-force vision, -1 (pushing, red) to 1 (pulling, grey tunnel), 0 for none
@@ -800,6 +816,7 @@ public final class FlightGl {
         GL20.glUniform4f(uJumpAPost, jump[0], jump[1], jump[2], jump[3]);
         GL20.glUniform4f(uJumpBPost, jump[4], jump[5], jump[6], jump[7]);
         GL20.glUniform4f(uJumpCPost, jump[8], jump[9], jump[10], jump[11]);
+        GL20.glUniform2f(uJumpDPost, jump[12], jump[13]);
         GL20.glUniform1f(uPlasmaPost, plasma);
         GL20.glUniform3f(uPlasmaColorPost, plasmaColor[0], plasmaColor[1], plasmaColor[2]);
         GL20.glUniform1f(uGForcePost, gForce);
